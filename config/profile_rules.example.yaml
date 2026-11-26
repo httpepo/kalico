@@ -1,0 +1,49 @@
+# Kalico — dynamic filtering rules (example).
+# Copy to config/profile_rules.yaml and adjust. These rules run before any
+# expensive work (matching, LLM calls, browser), so a posting that fails them
+# is discarded early.
+
+freshness:
+  same_day_only: true            # drop postings from previous days (in `timezone`)
+  ideal_max_age_hours: 4         # postings <= 4h old jump to the top of the queue
+  timezone: "America/Sao_Paulo"
+
+workplace_rules:
+  onsite_or_hybrid:
+    allowed:
+      - city: "Curitiba"
+        country: "Brazil"
+        require_visa_sponsorship: false
+      - city: "San Francisco"
+        aliases: ["San Francisco Bay Area", "SF", "Palo Alto", "Mountain View", "Cupertino"]
+        country: "United States"
+        require_visa_sponsorship: true
+        visa_check_mode: "uscis_db_or_jd_mention"   # USCIS H-1B history OR explicit mention in the JD
+
+  remote:
+    allowed_regions:
+      - region: "Europe"
+        allowed_languages: ["en"]                  # Europe: English-language postings only
+      - country: "Portugal"
+        allowed_languages: ["pt", "en"]
+      - country: "United States"
+        allowed_languages: ["en"]
+        block_terms: ["US Citizen Only", "Security Clearance", "W-2 only (no C2C/contractor)"]
+      - country: "Brazil"
+        only_large_companies: true                 # remote in Brazil: large companies only
+        large_company_whitelist:
+          - "nubank"
+          - "mercadolivre"
+          - "ifood"
+          - "quintoandar"
+          - "wellhub"
+          - "vtex"
+          - "stone"
+          - "picpay"
+          - "creditas"
+          - "itau"
+          - "btgpactual"
+
+stack_rules:
+  must_have_any: ["Swift", "iOS", "SwiftUI", "UIKit", "macOS", "watchOS"]
+  negative_gate: ["React Native", "Flutter", "Dart", "Ionic", "Xamarin"]

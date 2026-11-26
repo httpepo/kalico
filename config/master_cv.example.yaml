@@ -1,0 +1,50 @@
+# Kalico — master CV (example). Copy to config/master_cv.yaml and fill it in.
+#
+# This file is the immutable single source of truth about the candidate: the
+# engine never writes to it, and the LLM may only select and reorder content
+# that already exists here — it never invents skills or bullets.
+# Draft schema: it will be formalized by internal/config.
+
+personal:
+  name: "Your Name"
+  headline: "Senior iOS Engineer"
+  location: "Curitiba, PR, Brazil"
+  email: "you@example.com"
+  phone: "+55 41 90000-0000"
+  links:
+    github: "https://github.com/your-handle"
+    linkedin: "https://www.linkedin.com/in/your-handle"
+
+summary: >-
+  iOS engineer with N years shipping Swift and SwiftUI apps to the App Store.
+
+# Canonical names first; aliases let the matcher map synonyms
+# (e.g. "SPM" <-> "Swift Package Manager").
+skills:
+  - name: "Swift"
+  - name: "SwiftUI"
+  - name: "UIKit"
+  - name: "Swift Concurrency"
+    aliases: ["async/await"]
+  - name: "Swift Package Manager"
+    aliases: ["SPM"]
+
+experience:
+  - company: "Company"
+    title: "iOS Engineer"
+    location: "Remote"
+    start: "2022-01"
+    end: "present"
+    bullets:
+      - "Shipped <feature> used by <N> users, improving <metric> by <X>%."
+
+education:
+  - institution: "University"
+    degree: "B.Sc. in Computer Science"
+    end: "2018"
+
+languages:
+  - name: "Portuguese"
+    level: "Native"
+  - name: "English"
+    level: "Fluent"

@@ -1,0 +1,23 @@
+# Build output
+/bin/
+
+# Runtime state: SQLite DB, Chrome profile, generated resumes, USCIS CSV
+/data/*
+!/data/.gitkeep
+
+# Personal configuration — copy from config/*.example.yaml.
+# Your CV and answers contain personal data: never commit them.
+/config/master_cv.yaml
+/config/profile_rules.yaml
+/config/qa_memory.yaml
+
+# Go
+*.test
+*.out
+coverage.*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

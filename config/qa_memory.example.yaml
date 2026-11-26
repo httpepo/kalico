@@ -1,0 +1,22 @@
+# Kalico — deterministic answers to standard ATS knockout questions (example).
+# Copy to config/qa_memory.yaml and replace every <placeholder>.
+#
+# A form question matching one of the `patterns` (case-insensitive substring)
+# is answered verbatim, without calling the LLM. Unmatched required questions
+# go to the LLM and are only submitted with confidence >= 0.80; otherwise the
+# application is skipped.
+# Draft schema: it will be formalized by internal/config.
+
+answers:
+  - patterns: ["legally authorized to work", "work authorization"]
+    answer: "<Yes|No>"
+  - patterns: ["require sponsorship", "visa sponsorship"]
+    answer: "<Yes|No>"
+  - patterns: ["willing to relocate"]
+    answer: "<Yes|No>"
+  - patterns: ["years of experience with swift", "years of ios experience"]
+    answer: "<number>"
+  - patterns: ["notice period"]
+    answer: "<e.g. 30 days>"
+  - patterns: ["how did you hear about"]
+    answer: "Company careers page"
