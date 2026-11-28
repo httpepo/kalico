@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><title>Senior iOS Engineer at Acme</title></head>
+<body>
+<h1>Senior iOS Engineer</h1>
+<p>Thanks for your interest in Acme. Apply below.</p>
+<form id="application_form" action="/submit" method="post" enctype="multipart/form-data">
+  <div><label for="first_name">First Name *</label><input id="first_name" name="job_application[first_name]" required></div>
+  <div><label for="last_name">Last Name *</label><input id="last_name" name="job_application[last_name]" required></div>
+  <div><label for="email">Email *</label><input id="email" type="email" name="job_application[email]" required></div>
+  <div><label for="phone">Phone</label><input id="phone" type="tel" name="job_application[phone]"></div>
+  <div><label>Resume/CV *</label><button type="button">Attach</button>
+    <input type="file" id="resume" name="resume" style="display:none"></div>
+  <div><label for="q1">LinkedIn Profile</label><input id="q1" name="linkedin"></div>
+  <div><label for="q2">Are you legally authorized to work in the country where this job is located? *</label>
+    <select id="q2" name="authorized" required><option value="">Please select</option><option value="1">Yes</option><option value="0">No</option></select></div>
+  <div><label for="q3">Will you now or in the future require visa sponsorship? *</label>
+    <select id="q3" name="sponsorship" required><option value="">Please select</option><option value="1">Yes</option><option value="0">No</option></select></div>
+  <input type="text" name="website_hp" id="hp" style="position:absolute;left:-9999px;width:0;height:0" tabindex="-1" autocomplete="off">
+  <div><label for="gender">Gender</label>
+    <select id="gender" name="gender"><option value="">Please select</option><option>Male</option><option>Female</option><option>Decline To Self Identify</option></select></div>
+  <div><input type="checkbox" id="consent" name="consent" value="yes" required><label for="consent">I agree to the privacy policy *</label></div>
+  <button type="submit" id="submit_app">Submit Application</button>
+</form>
+</body></html>
