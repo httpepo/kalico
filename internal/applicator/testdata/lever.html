@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- Mirrors jobs.lever.co/{company}/{id}/apply (2026): "✱" required marks, a hidden
+     resume input, a location typeahead that searches on keydown, selects on mousedown
+     and clears itself on blur, a checkbox "card" question and a passive hCaptcha. -->
+<html><head><meta charset="utf-8"><style>
+  .dropdown-container { display: none; border: 1px solid #ccc; }
+  .dropdown-location { padding: 4px; cursor: pointer; }
+  .invisible-resume-upload { opacity: 0; position: absolute; width: 1px; height: 1px; }
+  .error { color: red; }
+</style></head>
+<body>
+<form id="application-form" action="/lever-submit" method="POST" enctype="multipart/form-data">
+<ul>
+  <li class="application-question resume"><div class="application-label">Resume/CV<span class="required">✱</span></div>
+    <div class="application-field"><a class="postings-btn">ATTACH RESUME/CV</a>
+      <input type="file" name="resume" id="resume-upload-input" class="invisible-resume-upload"></div></li>
+  <li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div>
+    <div class="application-field"><input type="text" name="name" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div>
+    <div class="application-field"><input type="email" name="email" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Phone<span class="required">✱</span></div>
+    <div class="application-field"><input type="text" name="phone" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Current location<span class="required">✱</span></div>
+    <div class="application-field"><input class="location-input" id="location-input" type="text" name="location" required>
+      <input id="selected-location" type="hidden" name="selectedLocation">
+      <div class="dropdown-container"><div class="dropdown-results"></div></div></div></label></li>
+  <li class="application-question"><label><div class="application-label">Current company<span class="required">✱</span></div>
+    <div class="application-field"><input type="text" name="org" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">LinkedIn URL</div>
+    <div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+  <li class="application-question custom-question"><div class="application-label">Have you previously worked at Acme?<span class="required">✱</span></div>
+    <div class="application-field"><ul data-qa="checkboxes">
+      <li><label><input type="checkbox" name="cards[c1][field0]" value="No" required>No</label></li>
+      <li><label><input type="checkbox" name="cards[c1][field0]" value="Yes - Intern" required>Yes - Intern</label></li>
+      <li><label><input type="checkbox" name="cards[c1][field0]" value="Yes - Full Time Employment" required>Yes - Full Time Employment</label></li>
+    </ul></div></li>
+  <li class="application-question custom-question"><div class="application-label">Will you require visa sponsorship?<span class="required">✱</span></div>
+    <div class="application-field"><ul data-qa="multiple-choice">
+      <li><label><input type="radio" name="cards[c2][field0]" value="Yes" required>Yes</label></li>
+      <li><label><input type="radio" name="cards[c2][field0]" value="No" required>No</label></li>
+    </ul></div></li>
+</ul>
+<div class="h-captcha" data-sitekey="x" style="height:0;overflow:hidden"></div>
+<iframe src="https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha-enclave.html#frame=enclave" style="visibility:hidden" width="800" height="600"></iframe>
+<p id="errors" class="error"></p>
+<button id="btn-submit" type="button" class="postings-btn template-btn-submit" data-qa="btn-submit">SUBMIT APPLICATION</button>
+</form>
+<script>
+  const loc = document.getElementById('location-input'), sel = document.getElementById('selected-location');
+  const box = document.querySelector('.dropdown-container'), results = document.querySelector('.dropdown-results');
+  const places = ['Curitiba, Parana, Brazil', 'Curitiba, Mexico', 'Curitibanos, Santa Catarina, Brazil', 'Lisbon, Portugal'];
+  let timer = null, picked = false;
+  loc.addEventListener('keydown', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const q = loc.value.trim().toLowerCase();
+      results.innerHTML = '';
+      places.filter(p => q.length >= 3 && p.toLowerCase().includes(q)).forEach((p, i) => {
+        const d = document.createElement('div'); d.className = 'dropdown-location'; d.id = 'location-' + i; d.textContent = p;
+        results.appendChild(d);
+      });
+      box.style.display = results.children.length ? 'block' : 'none';
+    }, 500);
+  });
+  document.addEventListener('mousedown', (e) => {
+    const d = e.target.closest('.dropdown-location');
+    if (!d) return;
+    loc.value = d.textContent; sel.value = JSON.stringify({ name: d.textContent }); picked = true;
+    box.style.display = 'none'; results.innerHTML = '';
+  });
+  loc.addEventListener('blur', (e) => { if (!picked || sel.value === '') { loc.value = ''; sel.value = ''; box.style.display = 'none'; } });
+  loc.addEventListener('input', () => { picked = false; sel.value = ''; });
+  document.getElementById('btn-submit').addEventListener('click', () => {
+    const f = document.getElementById('application-form');
+    const problems = [];
+    for (const n of ['name', 'email', 'phone', 'org']) if (!f.elements[n].value) problems.push(n + ' is required');
+    if (!sel.value) problems.push('Please select a location from the dropdown');
+    if (!f.querySelector('[name="cards[c1][field0]"]:checked')) problems.push('Please select at least one option');
+    if (!f.querySelector('[name="cards[c2][field0]"]:checked')) problems.push('This field is required');
+    if (!f.elements['resume'].files.length) problems.push('Resume is required');
+    if (problems.length) { document.getElementById('errors').textContent = problems.join('; '); return; }
+    f.submit();
+  });
+</script>
+</body></html>

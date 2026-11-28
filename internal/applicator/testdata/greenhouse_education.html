@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- Replica of the education section of the 2026 Greenhouse job board form
+     (job-boards.greenhouse.io/embed/job_app, bundle entry.client-DC94RlXZ.js):
+     School and Degree are react-select-async-paginate comboboxes. The label is
+     referenced by both <label for> and aria-labelledby, like the real markup.
+     Opening the menu loads page 1 without a term; typing shows "Loading...",
+     waits 300 ms (debounceTimeout) and searches
+     /v1/boards/<token>/education/<type>?term=...&page=1; an empty result shows
+     "No options". -->
+<html><head><meta charset="utf-8"><style>
+  .select { position: relative; margin: 8px 0; width: 480px; }
+  .select__menu { border: 1px solid #ccc; max-height: 300px; overflow-y: auto; }
+  .select__option { padding: 4px; cursor: pointer; }
+  .req-shadow { opacity: 0; position: absolute; width: 1px; height: 1px; pointer-events: none; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style></head>
+<body>
+<h1>Software Engineer</h1>
+<form id="application-form" novalidate>
+  <div><label for="first_name">First Name<span>*</span></label>
+    <input id="first_name" aria-label="First Name" aria-required="true" type="text"></div>
+  <div><label for="last_name">Last Name<span>*</span></label>
+    <input id="last_name" aria-label="Last Name" aria-required="true" type="text"></div>
+  <div><label for="email">Email<span>*</span></label>
+    <input id="email" aria-label="Email" aria-required="true" type="text"></div>
+  <div><div id="upload-label-resume">Resume/CV<span>*</span></div>
+    <button type="button" onclick="document.getElementById('resume').click()">Attach</button>
+    <input type="file" id="resume" class="visually-hidden" accept=".pdf,.doc,.docx,.txt,.rtf"></div>
+  <div class="education--container"><div class="education--form">
+    <div class="education--header"><p>Education</p></div>
+    <div class="select" data-id="school--0" data-type="schools" data-label="School"></div>
+    <div class="select" data-id="degree--0" data-type="degrees" data-label="Degree"></div>
+  </div></div>
+  <p id="errors"></p>
+  <button type="submit">Submit application</button>
+</form>
+<div id="done" style="display:none"><h2>Thank you for applying.</h2></div>
+<script>
+  const board = new URLSearchParams(location.search).get('for') || 'stripe';
+  window.selected = {};
+  for (const box of document.querySelectorAll('.select')) {
+    const id = box.dataset.id, type = box.dataset.type;
+    box.innerHTML = `<label id="${id}-label" for="${id}" class="label select__label">${box.dataset.label}<span aria-hidden="true">*</span></label>
+      <div class="select__control"><div class="select__single-value"></div>
+      <input class="select__input" id="${id}" type="text" autocomplete="off" aria-autocomplete="list" aria-expanded="false"
+        aria-haspopup="true" aria-labelledby="${id}-label" aria-required="true" role="combobox" value=""></div>
+      <input class="req-shadow" required tabindex="-1" aria-hidden="true" value="">
+      <div class="select__menu" role="listbox" style="display:none"></div>`;
+    const input = box.querySelector('[role=combobox]'), menu = box.querySelector('.select__menu');
+    const single = box.querySelector('.select__single-value'), shadow = box.querySelector('.req-shadow');
+    const cache = {};
+    let open = false, timer = null;
+    const notice = (kind, text) => { menu.innerHTML = `<div class="select__menu-notice select__menu-notice--${kind}">${text}</div>`; };
+    const render = () => {
+      if (!open) return;
+      menu.style.display = 'block';
+      const items = cache[input.value];
+      if (!items) { notice('loading', 'Loading...'); return; }
+      if (!items.length) { notice('no-options', 'No options'); return; }
+      menu.innerHTML = '';
+      for (const it of items) {
+        const o = document.createElement('div');
+        o.className = 'select__option'; o.setAttribute('role', 'option'); o.textContent = it.text;
+        o.addEventListener('mousedown', (e) => { e.preventDefault(); choose(it); });
+        menu.appendChild(o);
+      }
+    };
+    const load = async (term) => {
+      const q = new URLSearchParams({ page: '1' });
+      if (term) q.set('term', term);
+      const res = await fetch(`/v1/boards/${board}/education/${type}?${q}`);
+      cache[term] = (await res.json()).items;
+      if (input.value === term) render();
+    };
+    const choose = (it) => {
+      window.selected[id] = it.text; single.textContent = it.text; shadow.value = String(it.id);
+      input.value = ''; open = false; menu.style.display = 'none';
+    };
+    input.addEventListener('mousedown', () => { if (open) return; open = true; render(); if (!cache[input.value]) load(input.value); });
+    input.addEventListener('input', () => {
+      open = true; render();
+      clearTimeout(timer);
+      const term = input.value;
+      if (cache[term]) return;
+      timer = setTimeout(() => { if (input.value === term) load(term); }, 300);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { open = false; input.value = ''; menu.style.display = 'none'; }
+    });
+  }
+  document.getElementById('application-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = { ...window.selected };
+    for (const id of ['first_name', 'last_name', 'email']) body[id] = document.getElementById(id).value;
+    body.resume = (document.getElementById('resume').files[0] || {}).name || '';
+    const missing = ['first_name', 'last_name', 'email', 'resume', 'school--0', 'degree--0'].filter(k => !body[k]);
+    if (missing.length) { document.getElementById('errors').textContent = 'This field is required: ' + missing.join(', '); return; }
+    await fetch('/gh-edu-submit', { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('application-form').style.display = 'none';
+    document.getElementById('done').style.display = 'block';
+  });
+</script>
+</body></html>

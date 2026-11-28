@@ -1,0 +1,10 @@
+<!doctype html>
+<html><body><h1>Apply</h1>
+<form action="/submit" method="POST" enctype="multipart/form-data">
+  <div><label for="fn">First name *</label><input id="fn" name="job_application[first_name]" required></div>
+  <div><label for="ln">Last name *</label><input id="ln" name="job_application[last_name]" required></div>
+  <div><label for="em">Email *</label><input id="em" type="email" name="job_application[email]" required></div>
+  <div><label for="cv">Resume (Word documents only) *</label><input id="cv" type="file" name="resume" accept=".doc,.docx" required></div>
+  <button type="submit" id="submit_app">Submit application</button>
+</form>
+</body></html>

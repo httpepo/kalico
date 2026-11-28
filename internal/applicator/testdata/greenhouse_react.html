@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- Mirrors the 2026 Greenhouse job board form (job-boards.greenhouse.io/embed/job_app):
+     aria-labelled inputs, React-Select style comboboxes with hidden required inputs,
+     an async location search, a hidden file input behind an "Attach" button. -->
+<html><head><meta charset="utf-8"><style>
+  .select { position: relative; margin: 8px 0; }
+  .select__menu { border: 1px solid #ccc; }
+  .select__option { padding: 4px; cursor: pointer; }
+  .req-shadow { opacity: 0; position: absolute; width: 1px; height: 1px; pointer-events: none; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .error { color: red; }
+</style></head>
+<body>
+<h1>Senior iOS Engineer</h1>
+<form id="application-form" novalidate>
+  <div><label id="first_name-label" for="first_name">First Name<span>*</span></label>
+    <input id="first_name" aria-label="First Name" aria-required="true" type="text"></div>
+  <div><label id="last_name-label" for="last_name">Last Name<span>*</span></label>
+    <input id="last_name" aria-label="Last Name" aria-required="true" type="text"></div>
+  <div><label id="email-label" for="email">Email<span>*</span></label>
+    <input id="email" aria-label="Email" aria-required="true" type="text"></div>
+  <div class="select" data-name="country" data-options="Argentina|Brazil|Canada|Portugal|United States"></div>
+  <div><label for="phone">Phone<span>*</span></label><input id="phone" aria-label="Phone" aria-required="true" type="tel"></div>
+  <div class="select" data-name="candidate-location" data-label="Location (City)" data-async="1"></div>
+  <div><div id="upload-label-resume">Resume/CV<span>*</span></div>
+    <button type="button" onclick="document.getElementById('resume').click()">Attach</button>
+    <input type="file" id="resume" class="visually-hidden" accept=".pdf,.doc,.docx,.txt,.rtf"></div>
+  <div><div id="upload-label-cover_letter">Cover Letter</div><button type="button">Attach</button>
+    <input type="file" id="cover_letter" class="visually-hidden" accept=".pdf,.doc,.docx,.txt,.rtf"></div>
+  <div><label for="question_1">LinkedIn Profile</label><input id="question_1" aria-label="LinkedIn Profile" type="text"></div>
+  <div class="select" data-name="question_2" data-label="Are you willing to work from the office location of the job?" data-options="Yes|No"></div>
+  <div class="select" data-name="question_3" data-label="Are you legally authorized to work in the country of this job?" data-options="Yes|No"></div>
+  <div class="select" data-name="question_4" data-label="Will you now or in the future require visa sponsorship?" data-options="Yes|No"></div>
+  <div class="select" data-name="question_5" data-label="Where did you hear about this job?" data-options="LinkedIn|Company Website|Employee Referral|Other"></div>
+  <div class="select" data-name="question_6" data-label="Years of professional iOS experience" data-options="0-2|3-5|6-10|10+"></div>
+  <div><label for="question_7">Why are you interested in this role?<span>*</span></label>
+    <textarea id="question_7" aria-label="Why are you interested in this role?" aria-required="true"></textarea></div>
+  <div class="select" data-name="gender" data-label="How would you describe your gender identity?" data-optional="1"
+       data-options="Man|Woman|Non-binary|I don't wish to answer"></div>
+  <p id="errors" class="error"></p>
+  <button type="submit">Submit application</button>
+</form>
+<div id="done" style="display:none"><h2>Thank you for applying.</h2></div>
+<script>
+  const values = {};
+  for (const box of document.querySelectorAll('.select')) {
+    const name = box.dataset.name, label = box.dataset.label || 'Country', optional = !!box.dataset.optional;
+    box.innerHTML = `<label id="${name}-label" for="${name}">${label}${optional ? '' : '<span>*</span>'}</label>
+      <div class="select__control"><div class="select__single-value"></div>
+      <input id="${name}" role="combobox" aria-labelledby="${name}-label" aria-required="${!optional}" class="select__input" autocomplete="off">
+      <button type="button" aria-label="Toggle flyout"></button></div>
+      <input class="req-shadow" tabindex="-1" aria-hidden="true" ${optional ? '' : 'required'} value="">
+      <div class="select__menu" role="listbox" style="display:none"></div>`;
+    const input = box.querySelector('[role=combobox]'), menu = box.querySelector('.select__menu');
+    const shadow = box.querySelector('.req-shadow'), single = box.querySelector('.select__single-value');
+    const all = (box.dataset.options || '').split('|').filter(Boolean);
+    const choose = (text) => { values[name] = text; single.textContent = text; shadow.value = text; input.value = ''; menu.style.display = 'none'; };
+    const render = (list) => {
+      menu.innerHTML = '';
+      for (const text of list) {
+        const o = document.createElement('div'); o.className = 'select__option'; o.setAttribute('role', 'option'); o.textContent = text;
+        o.addEventListener('mousedown', (e) => { e.preventDefault(); choose(text); });
+        menu.appendChild(o);
+      }
+      if (!list.length) menu.innerHTML = '<div class="select__menu-notice--no-options">No options</div>';
+      menu.style.display = 'block';
+    };
+    const update = () => {
+      const q = input.value.trim().toLowerCase();
+      if (box.dataset.async) {
+        menu.style.display = 'none';
+        if (q.length < 3) return;
+        setTimeout(() => render(['Curitiba, State of Paraná, Brazil', 'Curitibanos, State of Santa Catarina, Brazil']
+          .filter(c => c.toLowerCase().includes(q))), 400);
+        return;
+      }
+      render(all.filter(t => t.toLowerCase().includes(q)));
+    };
+    input.addEventListener('mousedown', () => { if (!box.dataset.async) render(all.filter(t => t.toLowerCase().includes(input.value.trim().toLowerCase()))); });
+    input.addEventListener('input', update);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') menu.style.display = 'none';
+      if (e.key === 'Enter') { e.preventDefault(); const first = menu.querySelector('[role=option]'); if (first) choose(first.textContent); }
+    });
+  }
+  document.getElementById('application-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = { ...values };
+    for (const id of ['first_name', 'last_name', 'email', 'phone', 'question_1', 'question_7']) body[id] = document.getElementById(id).value;
+    body.resume = (document.getElementById('resume').files[0] || {}).name || '';
+    const missing = ['first_name', 'last_name', 'email', 'phone', 'country', 'candidate-location', 'question_2', 'question_3',
+      'question_4', 'question_5', 'question_6', 'question_7', 'resume'].filter(k => !body[k]);
+    if (missing.length) { document.getElementById('errors').textContent = 'This field is required: ' + missing.join(', '); return; }
+    await fetch('/gh-react-submit', { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('application-form').style.display = 'none';
+    document.getElementById('done').style.display = 'block';
+  });
+</script>
+</body></html>
