@@ -2,46 +2,79 @@
 #
 # This file is the immutable single source of truth about the candidate: the
 # engine never writes to it, and the LLM may only select and reorder content
-# that already exists here — it never invents skills or bullets.
-# Draft schema: it will be formalized by internal/config.
+# that already exists here — it never invents skills or bullets. Every
+# technology the auditor or the resume tailoring cites is checked against this
+# file in Go before it is used. Commands refuse to run while the placeholders
+# below (name, @example.com, <...>) are still present.
 
 personal:
-  name: "Your Name"
+  first_name: "Your"
+  last_name: "Name"
   headline: "Senior iOS Engineer"
-  location: "Curitiba, PR, Brazil"
   email: "you@example.com"
   phone: "+55 41 90000-0000"
+  location: "Curitiba, PR, Brazil"
+  city: "Curitiba"
+  region: "PR"
+  country: "Brazil"
+  years_of_experience: 8
   links:
     github: "https://github.com/your-handle"
     linkedin: "https://www.linkedin.com/in/your-handle"
+    portfolio: ""
 
+# Two lines at most; the tailoring may rewrite it only with facts from below.
 summary: >-
-  iOS engineer with N years shipping Swift and SwiftUI apps to the App Store.
+  iOS engineer with 8 years shipping Swift and SwiftUI apps to the App Store.
+
+# Title variants the tailored resume may use (the first is the default).
+titles:
+  - "Senior iOS Engineer"
+  - "iOS Engineer"
+  - "Mobile Engineer (iOS)"
 
 # Canonical names first; aliases let the matcher map synonyms
-# (e.g. "SPM" <-> "Swift Package Manager").
+# ("SPM" <-> "Swift Package Manager", "AppKit" <-> "macOS").
 skills:
   - name: "Swift"
+    years: 8
   - name: "SwiftUI"
   - name: "UIKit"
+  - name: "Objective-C"
   - name: "Swift Concurrency"
     aliases: ["async/await"]
+  - name: "Combine"
   - name: "Swift Package Manager"
     aliases: ["SPM"]
+  - name: "XCTest"
+  - name: "Core Data"
+  - name: "REST"
+  - name: "CI/CD"
 
 experience:
   - company: "Company"
-    title: "iOS Engineer"
+    title: "Senior iOS Engineer"
     location: "Remote"
-    start: "2022-01"
-    end: "present"
+    start: "Jan 2022"            # dates are printed as written
+    end: "Present"
     bullets:
-      - "Shipped <feature> used by <N> users, improving <metric> by <X>%."
+      # A bullet is a plain string or {text, skills}.
+      - text: "Shipped <feature> used by <N> users, improving <metric> by <X>%."
+        skills: ["Swift", "SwiftUI"]
 
 education:
   - institution: "University"
     degree: "B.Sc. in Computer Science"
     end: "2018"
+
+# Optional, printed as written (one line each).
+awards:
+  - "Hackathon winner, <event> 2025"
+volunteering:
+  - role: "Organizer"
+    organization: "<local iOS meetup>"
+    start: "Mar 2024"
+    end: "Present"
 
 languages:
   - name: "Portuguese"
