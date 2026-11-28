@@ -31,6 +31,14 @@ func TestIsPublicAddress(t *testing.T) {
 		{"0.0.0.0", false},
 		{"::", false},
 		{"224.0.0.1", false},
+		{"0.1.2.3", false},
+		{"192.0.0.8", false},
+		{"198.18.0.1", false},
+		{"240.0.0.1", false},
+		{"64:ff9b::7f00:1", false},
+		{"64:ff9b:1::a00:1", false},
+		{"2002:7f00:1::1", false},
+		{"2001:0:4136:e378::1", false},
 	} {
 		if got := isPublicAddress(netip.MustParseAddr(tc.addr)); got != tc.want {
 			t.Errorf("isPublicAddress(%s) = %v, want %v", tc.addr, got, tc.want)

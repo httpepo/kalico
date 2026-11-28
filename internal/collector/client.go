@@ -94,8 +94,20 @@ func NewClient(timeout time.Duration, userAgent string) *Client {
 	}
 }
 
-// carrierGradeNAT (RFC 6598) holds Tailscale and ISP-internal addresses.
-var carrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
+// nonPublicPrefixes are global-unicast ranges that are not the public
+// internet (IANA special-purpose) or that tunnel an embedded IPv4 address
+// past the checks (NAT64, 6to4, Teredo).
+var nonPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT, Tailscale
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("2002::/16"),
+}
 
 // publicOnlyTransport checks the resolved IP of every connection, so the
 // first request, each redirect and DNS rebinding are all covered.
@@ -138,7 +150,15 @@ func onLocalNetwork(ip netip.Addr) bool {
 
 func isPublicAddress(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierGradeNAT.Contains(ip)
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	for _, p := range nonPublicPrefixes {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	return true
 }
 
 // SetRate sets the rate limit of a host.
