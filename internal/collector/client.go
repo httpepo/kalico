@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -32,6 +35,10 @@ var (
 	// RefusalPolicy): returned without a request, or wrapped with the
 	// refusal that paused it.
 	ErrHostPaused = errors.New("host paused until the next run")
+	// ErrPrivateAddress is returned for connections to loopback, private,
+	// link-local or other non-public addresses: links come from third-party
+	// postings and must not reach this machine or its network.
+	ErrPrivateAddress = errors.New("refusing a non-public address")
 )
 
 const (
@@ -78,13 +85,60 @@ type Client struct {
 // NewClient builds a client with the given timeout and user agent.
 func NewClient(timeout time.Duration, userAgent string) *Client {
 	return &Client{
-		HTTP:        &http.Client{Timeout: timeout},
+		HTTP:        &http.Client{Timeout: timeout, Transport: publicOnlyTransport()},
 		UserAgent:   userAgent,
 		DefaultRate: 5,
 		HostRates:   map[string]float64{},
 		Refusals:    RefusalPolicy{Backoff: refusalBackoff, MaxRefusals: maxRefusals, MaxPause: maxRefusalPause},
 		hosts:       map[string]*host{},
 	}
+}
+
+// carrierGradeNAT (RFC 6598) holds Tailscale and ISP-internal addresses.
+var carrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+// publicOnlyTransport checks the resolved IP of every connection, so the
+// first request, each redirect and DNS rebinding are all covered.
+func publicOnlyTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil // a proxy would resolve the target itself, past the check
+	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: refuseNonPublic}
+	t.DialContext = d.DialContext
+	return t
+}
+
+func refuseNonPublic(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	ip := ap.Addr().Unmap()
+	if !isPublicAddress(ip) || onLocalNetwork(ip) {
+		return fmt.Errorf("%w: %s", ErrPrivateAddress, ip)
+	}
+	return nil
+}
+
+// onLocalNetwork reports whether ip belongs to this machine or a network it
+// is attached to: its global IPv6 addresses and their /64 pass
+// isPublicAddress. Interfaces are read on each dial, as they change; an
+// unreadable list refuses the connection.
+func onLocalNetwork(ip netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true
+	}
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && p.Masked().Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPublicAddress(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierGradeNAT.Contains(ip)
 }
 
 // SetRate sets the rate limit of a host.

@@ -38,6 +38,7 @@ func serve(t *testing.T, routes map[string]string) *httptest.Server {
 
 func client() *Client {
 	c := NewClient(5*time.Second, "test")
+	c.HTTP = &http.Client{Timeout: 5 * time.Second}
 	c.DefaultRate = 1000
 	c.Refusals = RefusalPolicy{Backoff: time.Millisecond, MaxRefusals: maxRefusals, MaxPause: time.Second}
 	return c
