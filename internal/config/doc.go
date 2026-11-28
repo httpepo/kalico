@@ -7,4 +7,7 @@
 //     remote geography, language, visa sponsorship, company size, stack).
 //   - qa_memory.yaml: deterministic answers to standard ATS knockout
 //     questions, used before any LLM call.
+//   - engine.yaml: runtime settings (paths, sources and company slugs, Ollama,
+//     mailbox, browser) and the tunable constants of the matching funnel and
+//     the applicator, all defaulting to the values in the documentation.
 package config

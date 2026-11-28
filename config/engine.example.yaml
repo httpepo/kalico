@@ -1,0 +1,145 @@
+# Kalico — runtime settings (example). Copy to config/engine.yaml.
+# Every key is optional: missing values fall back to the defaults shown here,
+# which are the constants from the documentation.
+
+paths:
+  data_dir: "data"
+  database: "data/jobs.db"
+  resumes_dir: "data/resumes"
+  browser_profile: "data/browser_profile"   # persistent Chrome profile
+  logs_dir: "data/logs"
+  template: "config/templates/ats_resume.typ"
+
+sources:
+  concurrency: 16
+  timeout_seconds: 30
+  max_boards_per_cycle: 600   # company boards polled per `collect`
+  cold_poll_hours: 24         # boards without a relevant posting in 30 days
+  # Seed company slugs per ATS. Common Crawl discovery adds more over time;
+  # slugs that answer 404 three times in a row are deactivated.
+  greenhouse:
+    slugs: ["stripe", "airbnb", "figma", "duolingo", "robinhood", "lyft", "pinterest", "reddit", "discord", "nubank"]
+  lever:
+    slugs: ["spotify", "palantir", "plaid"]
+  ashby:
+    slugs: ["ramp", "linear", "openai", "notion"]
+  workable:
+    slugs: ["huggingface"]
+    # Workable refuses bursts (HTTP 429) and then stays blocked for hours: at
+    # most this many boards per collect, least recently polled first, one
+    # request every 2 s. Any ATS accepts max_boards_per_cycle (read in rotation).
+    max_boards_per_cycle: 100
+    rate_per_second: 0.5
+  smartrecruiters:
+    slugs: []
+  recruitee:
+    slugs: []
+  personio:
+    slugs: []
+  teamtailor:
+    slugs: []
+  himalayas:
+    queries: ["iOS", "Swift"]
+    min_interval_minutes: 360   # refreshed once a day upstream
+  remoteok:
+    min_interval_minutes: 60
+  jobicy:
+    queries: ["ios", "swift"]   # 1 request/second
+  arbeitnow:
+    max_pages: 5
+  workingnomads: {}
+  weworkremotely:
+    feeds: ["https://weworkremotely.com/categories/remote-programming-jobs.rss"]
+  hackernews: {}                # latest "Ask HN: Who is hiring?" thread
+  remotive:
+    queries: ["ios"]
+    min_interval_minutes: 360   # hard ceiling: 4 calls/day
+  discovery:
+    enabled: true
+    interval_days: 7
+    max_pages_per_pattern: 3
+
+llm:
+  base_url: "http://localhost:11434"
+  embedding_model: "qwen3-embedding:0.6b"   # or bge-m3 (~1.5 GB)
+  # Documentation §4: qwen3:8b / phi4-mini for 8–16 GB of memory,
+  # qwen3:14b / gemma3:12b from 24 GB. With a 16 GB budget, qwen3:8b
+  # (~6 GB) + embeddings leave room for the optional reranker (2–4 GB).
+  chat_model: "qwen3:8b"
+  # Optional cross-encoder (stage 4): llama.cpp `llama-server --reranking`
+  # with bge-reranker-v2-m3. Empty = skip reranking.
+  reranker_url: ""
+  timeout_seconds: 300
+  num_ctx: 8192                 # chat context; the auditor prompt needs ~4–5k tokens
+  keep_alive: "5m"              # models leave memory 5 min after the last request
+  # Memory the Ollama models may take, in GB (0 = no check). `onboard` loads
+  # them and checks the total and that 100% sits in fast memory (§4 golden
+  # rule); `match` repeats the check after each run.
+  memory_budget_gb: 16
+
+mail:
+  # Dedicated mailbox for the engine (never your personal inbox). Use an app
+  # password, provided through the environment or a command — never here.
+  address: "engine@example.com"
+  from_name: ""
+  username: ""                  # defaults to address
+  imap_host: "imap.gmail.com"
+  imap_port: 993
+  smtp_host: "smtp.gmail.com"
+  smtp_port: 587                # 587 = STARTTLS, 465 = implicit TLS
+  password_env: "JOB_ENGINE_MAIL_PASSWORD"
+  # macOS Keychain: security add-generic-password -s job-engine-mail -a engine -w
+  password_command: ""          # e.g. "security find-generic-password -s job-engine-mail -w"
+
+browser:
+  chrome_path: ""               # auto-detect (Google Chrome on macOS, chromium on Linux)
+  headless: true
+
+matching:
+  dedup_jaccard: 0.80
+  tversky_alpha: 0.1
+  tversky_beta: 0.9
+  min_tversky: 0                # 0 = Tversky is a ranking feature only
+  min_must_have_coverage: 0.75
+  rrf_k: 60
+  fresh_boost: 1.25             # multiplier for postings <= ideal_max_age_hours
+  rerank_top: 60
+  finalists: 35
+  min_audit_confidence: 0.80
+  bm25f:
+    title_weight: 4
+    requirements_weight: 2
+    body_weight: 1
+    company_weight: 0.3
+    k1: 1.2
+    b: 0.75
+  # Optional ESCO v1.2.1 taxonomy for extra skill synonyms (documentation §3):
+  # esco.ec.europa.eu → Download → "ESCO dataset - v1.2.1", content
+  # "classification", language "en", file type "csv" (the link arrives by
+  # e-mail); unzip and copy skills_en.csv here. `onboard` reports it.
+  esco_skills_csv: "data/esco/skills_en.csv"
+
+application:
+  max_per_day: 20
+  min_interval_minutes: 20
+  max_interval_minutes: 40
+  company_cooldown_days: 120    # 90–180 days
+  max_age_hours: 24             # pre-flight: skip postings older than a day
+  keystroke_min_ms: 45
+  keystroke_max_ms: 110
+  min_answer_confidence: 0.80
+  max_required_textareas: 2
+  breaker_threshold: 3          # consecutive failures that pause an adapter
+  breaker_cooldown_hours: 24    # then one trial attempt is allowed
+  code_timeout_seconds: 120     # Greenhouse e-mail code: wait up to 2 min
+  code_poll_seconds: 5
+  page_timeout_seconds: 60
+
+# Alerts (on by default): an e-mail to mail.address and a macOS banner for each
+# application sent and for problems (requests refused as too many, an adapter
+# paused by the circuit breaker, jobs that need your decision).
+# alerts:
+#   email: true
+#   to: ""                  # defaults to mail.address
+#   mac_notification: true
+#   repeat_minutes: 120     # the same problem at most this often

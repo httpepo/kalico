@@ -1,22 +1,47 @@
 # Kalico — deterministic answers to standard ATS knockout questions (example).
-# Copy to config/qa_memory.yaml and replace every <placeholder>.
+# Copy to config/qa_memory.yaml and replace every <placeholder>; the engine
+# refuses to apply while placeholders remain.
 #
-# A form question matching one of the `patterns` (case-insensitive substring)
-# is answered verbatim, without calling the LLM. Unmatched required questions
-# go to the LLM and are only submitted with confidence >= 0.80; otherwise the
-# application is skipped.
-# Draft schema: it will be formalized by internal/config.
+# A form question containing one of the `patterns` (case- and
+# accent-insensitive, whole words) is answered verbatim, without calling the
+# LLM; when several entries match, the longest pattern wins. Unmatched required
+# questions go to the local LLM and are only submitted with confidence >= 0.80;
+# otherwise the application is skipped (SKIPPED_LOW_CONFIDENCE).
+#
+# Name, e-mail, phone, links, location, current company/title and resume are
+# filled from master_cv.yaml; EEO/demographic questions are always declined.
 
 answers:
-  - patterns: ["legally authorized to work", "work authorization"]
+  - patterns: ["legally authorized to work", "authorized to work", "work authorization", "right to work"]
     answer: "<Yes|No>"
-  - patterns: ["require sponsorship", "visa sponsorship"]
+  - patterns: ["require sponsorship", "visa sponsorship", "need sponsorship", "sponsorship"]
     answer: "<Yes|No>"
-  - patterns: ["willing to relocate"]
+  - patterns: ["willing to relocate", "open to relocation", "relocate"]
     answer: "<Yes|No>"
-  - patterns: ["years of experience with swift", "years of ios experience"]
+  - patterns: ["years of experience with swift", "years of ios experience", "years of experience"]
     answer: "<number>"
-  - patterns: ["notice period"]
+  - patterns: ["notice period", "when can you start", "earliest start date"]
     answer: "<e.g. 30 days>"
-  - patterns: ["how did you hear about"]
+  - patterns: ["salary expectation", "expected salary", "desired salary", "compensation expectation"]
+    answer: "<e.g. USD 120,000/year>"
+  - patterns: ["how did you hear about", "how did you find", "where did you hear"]
     answer: "Company careers page"
+  - patterns: ["english level", "english proficiency"]
+    answer: "<e.g. Fluent>"
+  - patterns: ["time zone", "timezone"]
+    answer: "<e.g. UTC-3 (Brasília)>"
+  - patterns: ["at least 18", "18 years of age", "over 18", "18 years or older"]
+    answer: "Yes"
+
+  # Country-specific variants: the longest matching pattern wins, so these
+  # override the generic authorization/sponsorship answers above. Answer them
+  # truthfully for every market your profile_rules.yaml targets.
+  - patterns: ["authorized to work in the united states", "authorized to work in the us", "authorized to work lawfully in the united states",
+               "eligible to work in the united states", "eligible to work in the us", "legally authorized to work in the united states"]
+    answer: "<Yes|No>"
+  - patterns: ["sponsorship to work in the united states", "legally work in the united states", "legally work in the u s",
+               "sponsorship in the united states", "sponsorship in the us"]
+    answer: "<Yes|No>"
+  - patterns: ["authorized to work in the european union", "authorized to work in the eu", "eligible to work in the eu",
+               "eligible to work in the european union", "eu work permit", "right to work in the eu"]
+    answer: "<Yes|No>"
