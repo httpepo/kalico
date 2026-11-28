@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><style>.opt{padding:4px}</style></head>
+<body>
+<h1>iOS Engineer — Application</h1>
+<div id="form">
+  <div class="autofill"><div>Autofill from resume</div><p>Upload your resume here to autofill key application fields.</p>
+    <button type="button">Upload file</button><input type="file" id="autofill" style="display:none"></div>
+  <div class="field"><div class="label">Name *</div><input name="_systemfield_name"></div>
+  <div class="field"><div class="label">Email *</div><input name="_systemfield_email" type="email"></div>
+  <div class="field"><div class="label">Resume *</div><input type="file" name="_systemfield_resume" style="opacity:0;width:1px;height:1px"></div>
+  <div class="question"><label class="_heading_f7cvd _required_f7cvd ashby-application-form-question-title" for="spons">Do you require visa sponsorship?</label>
+    <div class="_yesno ashby-application-form-input-yesno"><button type="button" class="yn">Yes</button><button type="button" class="yn">No</button>
+      <input type="checkbox" id="spons" name="spons" style="display:none"></div></div>
+  <div class="question"><div class="label">Location *</div>
+    <input id="loc" role="combobox" aria-autocomplete="list"><div id="opts"></div></div>
+  <div class="question"><div class="label">Why do you want to work at Ashco? *</div><textarea id="why"></textarea></div>
+  <button type="button" id="submit">Submit Application</button>
+</div>
+<div id="done" style="display:none">Application submitted! Thank you for applying.</div>
+<script>
+  let sponsorship = '', loca = '', autofill = false;
+  document.getElementById('autofill').addEventListener('change', () => { autofill = true; });
+  document.querySelectorAll('.yn').forEach(b => b.onclick = () => { sponsorship = b.innerText; b.style.background = '#ccc'; });
+  const loc = document.getElementById('loc'), opts = document.getElementById('opts');
+  loc.addEventListener('input', () => {
+    opts.innerHTML = '';
+    if (loc.value.length >= 3) {
+      for (const c of ['Curitiba, Paraná, Brazil', 'Curitibanos, Brazil']) {
+        const d = document.createElement('div'); d.className = 'opt'; d.setAttribute('role', 'option'); d.innerText = c;
+        d.onclick = () => { loca = c; loc.value = c; opts.innerHTML = ''; }; opts.appendChild(d);
+      }
+    }
+  });
+  loc.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && opts.firstChild) { loca = opts.firstChild.innerText; loc.value = loca; opts.innerHTML = ''; e.preventDefault(); }
+  });
+  document.getElementById('submit').onclick = async () => {
+    const body = {
+      name: document.querySelector('[name=_systemfield_name]').value,
+      email: document.querySelector('[name=_systemfield_email]').value,
+      resume: (document.querySelector('[name=_systemfield_resume]').files[0] || {}).name || '',
+      sponsorship, location: loca, why: document.getElementById('why').value, autofill,
+    };
+    await fetch('/ashby-submit', {method: 'POST', body: JSON.stringify(body)});
+    document.getElementById('form').style.display = 'none';
+    document.getElementById('done').style.display = 'block';
+  };
+</script>
+</body></html>

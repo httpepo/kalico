@@ -1,0 +1,11 @@
+<!doctype html>
+<html><body><h1>Apply</h1>
+<form id="f" onsubmit="event.preventDefault(); document.getElementById('f').style.display='none'; document.getElementById('sms').style.display='block';">
+  <div><label for="fn">First name *</label><input id="fn" name="first_name" required></div>
+  <div><label for="ln">Last name *</label><input id="ln" name="last_name" required></div>
+  <div><label for="em">Email *</label><input id="em" type="email" name="email" required></div>
+  <div><label for="cv">Resume *</label><input id="cv" type="file" name="resume" required></div>
+  <button type="submit" id="submit_app">Submit application</button>
+</form>
+<div id="sms" style="display:none"><p>We texted a 6-digit code to your phone. Enter it below to finish.</p><input name="otp"></div>
+</body></html>

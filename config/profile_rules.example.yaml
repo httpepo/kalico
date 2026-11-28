@@ -1,15 +1,18 @@
-# Kalico — dynamic filtering rules (example).
+# Kalico — dynamic filtering rules (example, documentation §2.2).
 # Copy to config/profile_rules.yaml and adjust. These rules run before any
 # expensive work (matching, LLM calls, browser), so a posting that fails them
-# is discarded early.
+# is discarded early with status SKIPPED_RULES and a reason.
 
 freshness:
   same_day_only: true            # drop postings from previous days (in `timezone`)
+  # max_age_hours: 48           # or same_day_only: false + a window in hours (job boards
+  #                               # often list postings a day late)
   ideal_max_age_hours: 4         # postings <= 4h old jump to the top of the queue
   timezone: "America/Sao_Paulo"
 
 workplace_rules:
   onsite_or_hybrid:
+    # Any other on-site/hybrid city is discarded automatically.
     allowed:
       - city: "Curitiba"
         country: "Brazil"
@@ -43,7 +46,20 @@ workplace_rules:
           - "creditas"
           - "itau"
           - "btgpactual"
+      # Global remote ("Anywhere", "Worldwide"): open to candidates in Brazil.
+      # Remove this entry to accept only the markets above.
+      - region: "Worldwide"
+        allowed_languages: ["en"]
+        block_terms: ["US Citizen Only", "Security Clearance"]
 
 stack_rules:
   must_have_any: ["Swift", "iOS", "SwiftUI", "UIKit", "macOS", "watchOS"]
-  negative_gate: ["React Native", "Flutter", "Dart", "Ionic", "Xamarin"]
+  # Rejected when required (title or must-have section) and absent from the
+  # master CV (documentation §3, stage 2).
+  negative_gate: ["React Native", "Flutter", "Dart", "Ionic", "Xamarin", "Kotlin", "Jetpack Compose"]
+  # Optional title rules: the title must name one of title_must_have_any, and a
+  # title naming one of title_reject_any is out unless it also names one of
+  # title_keep_any ("Mobile Engineer (iOS/Android)" stays, "Android Engineer" goes).
+  # title_must_have_any: ["iOS", "Swift", "SwiftUI", "Apple", "Mobile"]
+  # title_reject_any: ["Android", "Product Manager", "Designer", "QA"]
+  # title_keep_any: ["iOS", "Swift", "SwiftUI", "Apple"]
