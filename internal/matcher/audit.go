@@ -65,6 +65,7 @@ type Auditor struct {
 	QA            *config.QAMemory
 	Ontology      *Ontology
 	MinConfidence float64
+	IgnoredGaps   []string // profile_rules.yaml ignored_gaps
 }
 
 // ProfileText renders the master CV for prompts.
@@ -141,6 +142,10 @@ Think step by step in plain text:
    GAP_PARCIAL — relevant, but one or more must-haves are missing.
    REJEITADA — wrong stack or seniority, or clearly ineligible.
 Also state your confidence between 0 and 1.`
+	if len(a.IgnoredGaps) > 0 {
+		prompt += "\nThe candidate does not care about these requirements: never count them as gaps or let them lower the category: " +
+			strings.Join(a.IgnoredGaps, ", ") + "."
+	}
 	var v Verdict
 	analysis, err := a.LLM.TwoStep(ctx, auditSystem, prompt, verdictSchema, &v)
 	if err != nil {

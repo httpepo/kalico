@@ -109,10 +109,11 @@ const domStateJS = `() => {
   const src = (f) => (f.getAttribute('src') || '').toLowerCase();
   let captcha = '';
   // Lever and others load hCaptcha/Turnstile invisibly on every form; only a
-  // challenge actually shown to the user is an (interactive) barrier.
+  // challenge actually shown to the user is an (interactive) barrier. Lever's
+  // hidden enclave iframe is the one shown as the challenge after submit.
   for (const f of frames) {
     const s = src(f), shown = visible(f);
-    if (s.includes('hcaptcha.com') && shown && !s.includes('frame=enclave')) captcha = 'hCaptcha';
+    if (s.includes('hcaptcha.com') && shown) captcha = 'hCaptcha';
     else if (s.includes('challenges.cloudflare.com') && shown) captcha = 'Cloudflare Turnstile';
     else if ((s.includes('arkoselabs') || s.includes('funcaptcha')) && shown) captcha = 'Arkose Labs';
     else if (s.includes('recaptcha') && s.includes('anchor') && !s.includes('size=invisible') && visible(f)) captcha = 'reCAPTCHA checkbox';
