@@ -32,6 +32,10 @@ var discoveryPatterns = []struct {
 	{job.ATSLever, "jobs.lever.co/*"},
 	{job.ATSAshby, "jobs.ashbyhq.com/*"},
 	{job.ATSWorkable, "apply.workable.com/*"},
+	{job.ATSRecruitee, "*.recruitee.com"},
+	{job.ATSPersonio, "*.jobs.personio.de"},
+	{job.ATSPersonio, "*.jobs.personio.com"},
+	{job.ATSTeamtailor, "*.teamtailor.com"},
 }
 
 var (
@@ -50,6 +54,13 @@ func SlugFromURL(ats, raw string) string {
 	if err != nil {
 		return ""
 	}
+	if isSubdomainATS(ats) {
+		sub, slug, ok := job.SubdomainATS(u.Hostname())
+		if !ok || sub != ats {
+			return ""
+		}
+		return normalizeSlug(slug)
+	}
 	seg := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if len(seg) == 0 {
 		return ""
@@ -58,6 +69,10 @@ func SlugFromURL(ats, raw string) string {
 		return normalizeSlug(u.Query().Get("for"))
 	}
 	return normalizeSlug(seg[0])
+}
+
+func isSubdomainATS(ats string) bool {
+	return ats == job.ATSRecruitee || ats == job.ATSPersonio || ats == job.ATSTeamtailor
 }
 
 func normalizeSlug(s string) string {

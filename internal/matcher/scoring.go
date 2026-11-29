@@ -78,14 +78,20 @@ func hardLines(text string) string {
 // the structured requirements, else the requirements sections, else the
 // whole description minus optional/company/benefits content.
 func mustHaveText(j *job.Job) string {
-	if strings.TrimSpace(j.Requirements) != "" {
-		return hardLines(j.Requirements)
-	}
-	sections := textutil.SplitSections(j.Description)
-	if req := textutil.Collect(sections, textutil.SectionRequirements); req != "" {
+	if req := requirementsSection(j); req != "" {
 		return hardLines(req)
 	}
+	sections := textutil.SplitSections(j.Description)
 	return hardLines(textutil.Collect(sections, textutil.SectionIntro, textutil.SectionResponsibilities, textutil.SectionOther))
+}
+
+// requirementsSection returns the structured requirements, else the
+// requirements sections of the description ("" when there are none).
+func requirementsSection(j *job.Job) string {
+	if strings.TrimSpace(j.Requirements) != "" {
+		return j.Requirements
+	}
+	return textutil.Collect(textutil.SplitSections(j.Description), textutil.SectionRequirements)
 }
 
 // Requirements extracts the weighted required skills of a job: skills in the

@@ -10,6 +10,15 @@ type ProfileRules struct {
 	Freshness      Freshness      `yaml:"freshness"`
 	WorkplaceRules WorkplaceRules `yaml:"workplace_rules"`
 	StackRules     StackRules     `yaml:"stack_rules"`
+	SalaryFloor    SalaryFloor    `yaml:"salary_floor"`
+}
+
+// SalaryFloor is the minimum annual salary per currency (ISO 4217 code),
+// compared with the lower bound of the posted range. Hybrid counts as
+// on-site; a currency without a floor is not filtered.
+type SalaryFloor struct {
+	Remote map[string]float64 `yaml:"remote"`
+	Onsite map[string]float64 `yaml:"onsite"`
 }
 
 // Freshness controls the recency rules.
@@ -58,6 +67,9 @@ type OnsiteCity struct {
 	Country                string   `yaml:"country"`
 	RequireVisaSponsorship bool     `yaml:"require_visa_sponsorship"`
 	VisaCheckMode          string   `yaml:"visa_check_mode"`
+	// BlockTerms reject the job ("US Citizen Only", "Security Clearance")
+	// unless its description offers visa sponsorship.
+	BlockTerms []string `yaml:"block_terms"`
 }
 
 // Names returns the city and its aliases.

@@ -274,3 +274,28 @@ func asSkip(err error) (Check, bool) {
 	}
 	return Check{}, false
 }
+
+// turnstileWait is how long a Cloudflare Turnstile widget may take to issue
+// its token by itself before the job is skipped.
+const turnstileWait = 15 * time.Second
+
+const turnstilePresentJS = `() => !!document.querySelector('#cf-turnstile, .cf-turnstile, [name="cf-turnstile-response"]')`
+const turnstilePassedJS = `() => [...document.querySelectorAll('[name="cf-turnstile-response"]')].some(i => i.value !== '')`
+
+// pendingTurnstile reports a Turnstile widget whose token never arrived:
+// the form cannot be sent behind it (Personio keeps its submit disabled).
+func pendingTurnstile(ctx context.Context, page *rod.Page, wait time.Duration) bool {
+	if present, err := page.Eval(turnstilePresentJS); err != nil || !present.Value.Bool() {
+		return false
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if passed, err := page.Eval(turnstilePassedJS); err == nil && passed.Value.Bool() {
+			return false
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return true
+		}
+		sleep(ctx, 500*time.Millisecond)
+	}
+}

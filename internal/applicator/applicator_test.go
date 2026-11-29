@@ -151,6 +151,17 @@ func (fx *fixture) server(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		io.WriteString(w, strings.Replace(string(b), "</body>", hidden, 1))
 	})
+	turnstile := func(token string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			b, _ := os.ReadFile(filepath.Join("testdata", "greenhouse.html"))
+			widget := `<div id="cf-turnstile" style="width:300px;height:65px"><input type="hidden" name="cf-turnstile-response" value="` +
+				token + `"></div></body>`
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, strings.Replace(string(b), "</body>", widget, 1))
+		}
+	}
+	mux.HandleFunc("/gh-turnstile-pending", turnstile(""))
+	mux.HandleFunc("/gh-turnstile-passed", turnstile("0.token"))
 	mux.HandleFunc("/gh-cover-letter", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := os.ReadFile(filepath.Join("testdata", "greenhouse.html"))
 		upload := `<div><label for="cover">Cover Letter *</label><input type="file" id="cover" name="cover_letter" required></div></form>`
@@ -492,6 +503,24 @@ func TestPassiveCaptchaIsNotABarrier(t *testing.T) {
 	defer cancel()
 	if out := r.Apply(ctx, j); out.Status != job.StatusSubmitted {
 		t.Fatalf("an invisible hCaptcha must not skip the job: %+v", out)
+	}
+}
+
+func TestPendingTurnstileSkipsInsteadOfFailing(t *testing.T) {
+	fx := &fixture{}
+	srv := fx.server(t)
+	r, _, j, _ := newRunner(t, srv, "/gh-turnstile-pending")
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if out := r.Apply(ctx, j); out.Status != job.StatusSkippedCaptcha || !strings.Contains(out.Detail, "Turnstile") {
+		t.Fatalf("a Turnstile that never passes must skip the job: %+v", out)
+	}
+	if fx.form != nil {
+		t.Error("the form was submitted behind a pending Turnstile")
+	}
+	r, _, j, _ = newRunner(t, srv, "/gh-turnstile-passed")
+	if out := r.Apply(ctx, j); out.Status != job.StatusSubmitted {
+		t.Fatalf("a passed Turnstile must not block the submission: %+v", out)
 	}
 }
 

@@ -11,6 +11,9 @@ const (
 	ATSLever      = "lever"
 	ATSAshby      = "ashby"
 	ATSWorkable   = "workable"
+	ATSRecruitee  = "recruitee"
+	ATSPersonio   = "personio"
+	ATSTeamtailor = "teamtailor"
 	ChannelEmail  = "email"
 	ChannelManual = "manual" // applied by hand, recorded with `job-engine mark-applied`
 )
@@ -23,8 +26,35 @@ type ATSRef struct {
 	EU    bool   // hosted on the EU data-residency instance (jobs.eu.lever.co, job-boards.eu.greenhouse.io)
 }
 
+// subdomainHosts are the ATS that give each company its own subdomain
+// ({slug}.recruitee.com, {slug}.jobs.personio.de, {slug}.teamtailor.com).
+var subdomainHosts = []struct{ suffix, ats string }{
+	{".recruitee.com", ATSRecruitee},
+	{".jobs.personio.de", ATSPersonio},
+	{".jobs.personio.com", ATSPersonio},
+	{".teamtailor.com", ATSTeamtailor},
+}
+
+var reservedSubdomains = map[string]bool{"www": true, "app": true, "api": true, "help": true, "support": true,
+	"blog": true, "docs": true, "status": true, "login": true}
+
+// SubdomainATS recognizes a company subdomain of Recruitee, Personio or
+// Teamtailor and returns the ATS and the company slug.
+func SubdomainATS(host string) (ats, slug string, ok bool) {
+	host = strings.ToLower(host)
+	for _, h := range subdomainHosts {
+		label, found := strings.CutSuffix(host, h.suffix)
+		if !found || label == "" || strings.Contains(label, ".") || reservedSubdomains[label] {
+			continue
+		}
+		return h.ats, label, true
+	}
+	return "", "", false
+}
+
 // ParseATSURL recognizes application URLs on the whitelisted ATS hosts
-// (Greenhouse, Lever, Ashby, Workable). ok is false for any other URL.
+// (Greenhouse, Lever, Ashby, Workable, Recruitee, Personio, Teamtailor). ok
+// is false for any other URL.
 func ParseATSURL(raw string) (ref ATSRef, ok bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
@@ -32,6 +62,9 @@ func ParseATSURL(raw string) (ref ATSRef, ok bool) {
 	}
 	host := strings.ToLower(strings.TrimPrefix(u.Host, "www."))
 	seg := splitPath(u.Path)
+	if ats, slug, sub := SubdomainATS(host); sub {
+		return parseSubdomainPath(ats, slug, seg)
+	}
 	eu := strings.Contains(host, ".eu.")
 	switch host {
 	case "boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io", "boards.eu.greenhouse.io":
@@ -71,6 +104,23 @@ func ParseATSURL(raw string) (ref ATSRef, ok bool) {
 	return ref, false
 }
 
+// parseSubdomainPath reads the job id: /o/{offer} on Recruitee, /job/{id}
+// on Personio and /jobs/{id}-{title} on Teamtailor.
+func parseSubdomainPath(ats, slug string, seg []string) (ATSRef, bool) {
+	marker := map[string]string{ATSRecruitee: "o", ATSPersonio: "job", ATSTeamtailor: "jobs"}[ats]
+	if len(seg) < 2 || seg[0] != marker {
+		return ATSRef{}, false
+	}
+	id := seg[1]
+	if ats == ATSTeamtailor {
+		id, _, _ = strings.Cut(id, "-")
+		if strings.Trim(id, "0123456789") != "" {
+			return ATSRef{}, false
+		}
+	}
+	return ATSRef{ATS: ats, Slug: slug, JobID: id}, true
+}
+
 func splitPath(p string) []string {
 	var out []string
 	for _, s := range strings.Split(p, "/") {
@@ -104,12 +154,19 @@ func (r ATSRef) FormURL() string {
 			return "https://apply.workable.com/j/" + r.JobID + "/apply"
 		}
 		return "https://apply.workable.com/" + r.Slug + "/j/" + r.JobID + "/apply"
+	case ATSRecruitee:
+		return "https://" + r.Slug + ".recruitee.com/o/" + r.JobID + "/c/new"
+	case ATSPersonio:
+		return "https://" + r.Slug + ".jobs.personio.de/job/" + r.JobID + "/apply?language=en&display=en"
+	case ATSTeamtailor:
+		return "https://" + r.Slug + ".teamtailor.com/jobs/" + r.JobID + "/applications/new"
 	}
 	return ""
 }
 
-// WhitelistedHosts are the only domains the applicator opens in a browser
-// (plus mailto: links, handled by the SMTP channel).
+// WhitelistedHosts are the only domains the applicator opens in a browser,
+// besides the company subdomains of SubdomainATS (plus mailto: links,
+// handled by the SMTP channel).
 var WhitelistedHosts = []string{
 	"boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io", "boards.eu.greenhouse.io",
 	"jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com", "apply.workable.com",
@@ -155,6 +212,9 @@ func HostStatus(raw string) (whitelisted bool, blockedReason string) {
 		if host == h {
 			return true, ""
 		}
+	}
+	if _, _, ok := SubdomainATS(host); ok {
+		return true, ""
 	}
 	for suffix, why := range BlockedHosts {
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {

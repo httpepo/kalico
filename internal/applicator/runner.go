@@ -474,6 +474,9 @@ func (r *Runner) applyBrowser(ctx context.Context, j *job.Job, ch Channel) (stat
 	if st != "" {
 		return st, why
 	}
+	if pendingTurnstile(ctx, page, turnstileWait) {
+		return job.StatusSkippedCaptcha, "Cloudflare Turnstile did not pass"
+	}
 	if r.DryRun {
 		return "", fmt.Sprintf("%d fields filled, not submitted (screenshot in %s)", filled, r.LogsDir)
 	}

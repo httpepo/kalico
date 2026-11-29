@@ -24,12 +24,16 @@ type Adapter struct {
 }
 
 // Adapters are the deterministic adapters of the whitelisted ATS, one file
-// each (greenhouse.go, lever.go, ashby.go, workable.go).
+// each (greenhouse.go, lever.go, ashby.go, workable.go, recruitee.go,
+// personio.go, teamtailor.go).
 var Adapters = map[string]Adapter{
 	job.ATSGreenhouse: greenhouseAdapter,
 	job.ATSLever:      leverAdapter,
 	job.ATSAshby:      ashbyAdapter,
 	job.ATSWorkable:   workableAdapter,
+	job.ATSRecruitee:  recruiteeAdapter,
+	job.ATSPersonio:   personioAdapter,
+	job.ATSTeamtailor: teamtailorAdapter,
 }
 
 var cookieButtons = `^\s*(accept( all)?( cookies)?|allow all( cookies)?|i agree|agree|got it|ok)\s*$`

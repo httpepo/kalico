@@ -100,6 +100,15 @@ func ProfileText(cv *config.MasterCV, qa *config.QAMemory) string {
 		}
 		fmt.Fprintf(&b, "Languages: %s\n", strings.Join(langs, ", "))
 	}
+	if len(cv.Education) > 0 {
+		b.WriteString("Education:\n")
+		for _, e := range cv.Education {
+			fmt.Fprintf(&b, "- %s, %s\n", e.Degree, e.Institution)
+		}
+	}
+	if len(cv.Certifications) > 0 {
+		fmt.Fprintf(&b, "Certifications: %s\n", strings.Join(cv.Certifications, ", "))
+	}
 	return b.String()
 }
 

@@ -126,7 +126,7 @@ func TestOtherATS(t *testing.T) {
 		"/v1/companies/visa/postings/9": `{"postingUrl":"https://jobs.smartrecruiters.com/Visa/9","applyUrl":"https://jobs.smartrecruiters.com/Visa/9?apply",
 			"jobAd":{"sections":{"jobDescription":{"text":"<p>Build iOS</p>"},"qualifications":{"text":"<ul><li>Swift</li></ul>"}}}}`,
 		"/api/offers/": `{"offers":[{"id":5,"title":"iOS Dev","description":"<p>x</p>","requirements":"<ul><li>SwiftUI</li></ul>",
-			"city":"Amsterdam","country_code":"NL","hybrid":true,"published_at":"2026-11-26 08:23:10 UTC","careers_apply_url":"https://x/c/new"}]}`,
+			"city":"Amsterdam","country_code":"NL","hybrid":true,"published_at":"2026-11-26 08:23:10 UTC","slug":"ios-dev","careers_apply_url":"https://x/c/new"}]}`,
 		"/xml": `<?xml version="1.0" encoding="UTF-8"?><workzag-jobs><position><id>77</id><subcompany>Koro GmbH</subcompany>
 			<office>Berlin</office><name>iOS Engineer</name><createdAt>2026-11-26T08:00:00+00:00</createdAt>
 			<jobDescriptions><jobDescription><name>Your profile</name><value><![CDATA[<ul><li>Swift</li></ul>]]></value></jobDescription></jobDescriptions>
@@ -152,6 +152,16 @@ func TestOtherATS(t *testing.T) {
 	tt, err := Teamtailor{Base: srv.URL}.FetchBoard(ctx, client(), "polestar", all)
 	if err != nil || len(tt) != 1 || tt[0].Company != "Polestar" || tt[0].Locations[0] != "Gothenburg, Sweden" || tt[0].Workplace != job.Hybrid {
 		t.Errorf("teamtailor = %+v, %v", tt, err)
+	}
+	for name, got := range map[string]job.Posting{"recruitee": rc[0], "personio": pe[0], "teamtailor": tt[0]} {
+		want := map[string]string{
+			"recruitee":  "https://acme.recruitee.com/o/ios-dev/c/new",
+			"personio":   "https://koro.jobs.personio.de/job/77/apply?language=en&display=en",
+			"teamtailor": "https://p.teamtailor.com/jobs/1/applications/new",
+		}[name]
+		if got.ATS != name || got.ApplyURL != want {
+			t.Errorf("%s ATS = %q, ApplyURL = %q, want %q", name, got.ATS, got.ApplyURL, want)
+		}
 	}
 }
 

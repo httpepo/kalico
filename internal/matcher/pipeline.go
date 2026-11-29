@@ -108,6 +108,13 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 			}
 			continue
 		}
+		if why, unmet := UnmetRequirement(j, m.CV); unmet {
+			res.Gated++
+			if err := m.Store.SetStatus(ctx, j.ID, job.StatusRejected, why); err != nil {
+				return res, err
+			}
+			continue
+		}
 		req := Requirements(m.Ontology, j)
 		cov, missing := Coverage(cand, req)
 		reqSet := map[string]bool{}
@@ -232,8 +239,8 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 	return res, nil
 }
 
-// Reasons of the REJECTED jobs that master_cv.yaml decides: the negative gate
-// and the must-have coverage.
+// Reasons of the REJECTED jobs that master_cv.yaml decides: the negative gate,
+// the must-have coverage and the unmet degree/certification requirements.
 const (
 	negativeGatePrefix = "negative gate: "
 	lowCoveragePrefix  = "coverage "
@@ -244,7 +251,8 @@ const (
 // rejections (REJEITADA) do not.
 func RejectedBySkills(j *job.Job) bool {
 	return j.Status == job.StatusRejected && j.AuditCategory != Rejeitada &&
-		(strings.HasPrefix(j.Reason, negativeGatePrefix) || strings.HasPrefix(j.Reason, lowCoveragePrefix))
+		(strings.HasPrefix(j.Reason, negativeGatePrefix) || strings.HasPrefix(j.Reason, lowCoveragePrefix) ||
+			strings.HasPrefix(j.Reason, unmetRequirementPrefix))
 }
 
 func lowCoverageReason(coverage, minCoverage float64, missing []string, tversky float64) string {

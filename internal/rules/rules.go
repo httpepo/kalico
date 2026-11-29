@@ -111,12 +111,36 @@ func (e *Engine) place(ctx context.Context, p *job.Posting, d Decision) Decision
 		d.Language = e.Lang.Detect(textutil.Truncate(text, 4000))
 	}
 	region, why := e.workplace(ctx, p, d.Language, text)
+	if why == "" {
+		why = e.salary(p, region)
+	}
 	if why != "" {
 		d.Reason = why
 		return d
 	}
 	d.Accept, d.Region = true, region
 	return d
+}
+
+// salary rejects a posting whose annual pay floor is below salary_floor for
+// its currency and workplace; postings without a readable salary pass.
+func (e *Engine) salary(p *job.Posting, region string) string {
+	floors := e.Rules.SalaryFloor.Onsite
+	if strings.HasPrefix(region, "remote") {
+		floors = e.Rules.SalaryFloor.Remote
+	}
+	s, ok := job.SalaryOf(p)
+	if !ok {
+		return ""
+	}
+	floor, ok := floors[s.Currency]
+	if !ok || floor <= 0 {
+		return ""
+	}
+	if got := s.AnnualLowerBound(); got < floor {
+		return fmt.Sprintf("salary: %s %.0f/year is below the %s floor of %.0f/year", s.Currency, got, region, floor)
+	}
+	return ""
 }
 
 func (e *Engine) freshness(p *job.Posting, firstSeen time.Time) Decision {
@@ -166,7 +190,7 @@ func (e *Engine) workplace(ctx context.Context, p *job.Posting, lang, text strin
 	wp := p.Workplace
 	if wp == job.WorkplaceUnknown {
 		switch {
-		case info.Remote || geo.HasRemoteWord(p.Title):
+		case info.Remote || geo.HasRemoteWord(p.Title), namesOnlyCountries(locs):
 			wp = job.Remote
 		case !info.Unspecified():
 			wp = job.OnSite
@@ -186,6 +210,23 @@ func (e *Engine) workplace(ctx context.Context, p *job.Posting, lang, text strin
 	return e.onsite(ctx, p, info, text)
 }
 
+// namesOnlyCountries reports that the locations name a country but no city
+// ("Brasil" next to an office label such as "IFOOD"): nothing says the job is
+// on-site, so the remote rules of that country decide.
+func namesOnlyCountries(locs []string) bool {
+	hasCountry := false
+	for _, l := range locs {
+		if geo.CountryCode(l) != "" {
+			hasCountry = true
+			continue
+		}
+		if !geo.Parse([]string{l}, nil).Unspecified() {
+			return false
+		}
+	}
+	return hasCountry
+}
+
 func (e *Engine) onsite(ctx context.Context, p *job.Posting, info geo.Info, text string) (string, string) {
 	padded := textutil.Padded(strings.Join(p.AllLocations(), " ; "))
 	for _, city := range e.Rules.WorkplaceRules.OnsiteOrHybrid.Allowed {
@@ -196,6 +237,9 @@ func (e *Engine) onsite(ctx context.Context, p *job.Posting, info geo.Info, text
 			continue // a homonymous city elsewhere
 		}
 		label := "onsite:" + city.City
+		if term, ok := blocked(termText(p.Title+"\n"+text), city.BlockTerms); ok && !offersSponsorship(text) {
+			return "", fmt.Sprintf("%s: blocked term %q and the description offers no visa sponsorship", label, term)
+		}
 		if !city.RequireVisaSponsorship {
 			return label, ""
 		}
@@ -223,6 +267,15 @@ var (
 		"without sponsorship", "sponsorship is not available", "sponsorship not available",
 		"not eligible for sponsorship", "not provide sponsorship", "not provide visa", "no relocation"}
 )
+
+func offersSponsorship(text string) bool {
+	padded := textutil.Padded(text)
+	if _, refused := textutil.ContainsAnyPhrase(padded, visaNegative); refused {
+		return false
+	}
+	_, offered := textutil.ContainsAnyPhrase(padded, visaPositive)
+	return offered
+}
 
 func (e *Engine) visa(ctx context.Context, p *job.Posting, mode, text string) string {
 	padded := textutil.Padded(text)

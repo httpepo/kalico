@@ -22,6 +22,9 @@ workplace_rules:
         country: "United States"
         require_visa_sponsorship: true
         visa_check_mode: "uscis_db_or_jd_mention"   # USCIS H-1B history OR explicit mention in the JD
+        # Rejected when the description names one of these and offers no visa
+        # sponsorship (USCIS history alone does not count as an offer).
+        block_terms: ["US Citizen Only", "Security Clearance"]
 
   remote:
     allowed_regions:
@@ -51,6 +54,19 @@ workplace_rules:
       - region: "Worldwide"
         allowed_languages: ["en"]
         block_terms: ["US Citizen Only", "Security Clearance"]
+
+# Minimum ANNUAL salary per currency (ISO 4217), compared with the lower bound
+# of the posted range (monthly x12, hourly x2080). Hybrid counts as on-site.
+# Postings without a salary, or in a currency not listed, are not filtered.
+salary_floor:
+  remote:
+    USD: 72000     # US$ 6k/month
+    EUR: 72000     # EUR 6k/month
+    BRL: 156000    # R$ 13k/month
+  onsite:
+    USD: 200000
+    EUR: 140000
+    BRL: 156000    # R$ 13k/month
 
 stack_rules:
   must_have_any: ["Swift", "iOS", "SwiftUI", "UIKit", "macOS", "watchOS"]

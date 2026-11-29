@@ -58,6 +58,9 @@ const discoverJS = `() => {
   const out = [];
   let seq = Number(document.documentElement.getAttribute('data-kalico-seq') || 0);
   const txt = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  // A trailing "*" marks a required question, also when screen-reader text
+  // follows it ("First name* Required" on Teamtailor).
+  const requiredMark = /[*✱]\s*($|required\b)/i;
   // Honeypots hide fields off-screen, at zero size, transparent or out of
   // the tab order; none of those count as visible.
   const visible = (el) => {
@@ -136,6 +139,7 @@ const discoverJS = `() => {
     if (type === 'radio' && el.name) {
       const key = 'radio:' + el.name;
       if (!radios[key]) { radios[key] = { ...base, label: groupOf(el) }; out.push(radios[key]); }
+      radios[key].required = radios[key].required || requiredMark.test(radios[key].label);
       const r = radios[key];
       r.options.push({ value: id, text: labelOf(el) || el.value });
       r.required = r.required || base.required;
@@ -145,6 +149,7 @@ const discoverJS = `() => {
     if (type === 'checkbox' && el.name && cbCount[el.name] > 1) {
       const key = 'checkboxes:' + el.name;
       if (!checks[key]) { checks[key] = { ...base, type: 'checkboxes', label: groupLabel(el.name) }; out.push(checks[key]); }
+      checks[key].required = checks[key].required || requiredMark.test(checks[key].label);
       const g = checks[key];
       g.options.push({ value: id, text: labelOf(el) || el.value });
       g.required = g.required || base.required;
@@ -156,7 +161,7 @@ const discoverJS = `() => {
     if (type === 'checkbox') f.visible = f.visible || visible(el.closest('label'));
     if (el.tagName === 'SELECT') f.options = Array.from(el.options).map(o => ({ value: o.value, text: txt(o.text) }));
     if (f.role === 'combobox' || el.getAttribute('aria-autocomplete') || String(el.className).includes('select__input')) f.combobox = true;
-    if (/[*✱]\s*$/.test(f.label)) f.required = true;
+    if (requiredMark.test(f.label)) f.required = true;
     out.push(f);
   }
   // Yes/No button groups (Ashby boolean questions; the value lives in a
@@ -167,7 +172,7 @@ const discoverJS = `() => {
     const texts = btns.map(b => txt(b.innerText).toLowerCase());
     if (!(['yes', 'sim'].includes(texts[0]) && ['no', 'não', 'nao'].includes(texts[1]))) continue;
     const label = near(box);
-    let required = /[*✱]\s*$/.test(label);
+    let required = requiredMark.test(label);
     for (let c = box.parentElement, i = 0; c && i < 3 && !required; c = c.parentElement, i++) {
       const l = c.querySelector('label, legend, [class*="label"], [class*="title"]');
       if (l && !l.contains(box) && /required/i.test(String(l.className))) required = true;

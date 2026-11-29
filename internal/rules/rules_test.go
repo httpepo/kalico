@@ -65,6 +65,56 @@ func TestEvaluate(t *testing.T) {
 	}
 }
 
+func TestOnsiteBlockTermsUnlessSponsorshipOffered(t *testing.T) {
+	ctx := context.Background()
+	e, now := engine(t, "en")
+	sf := func(extra string) *job.Posting {
+		p := posting("iOS Engineer", "San Francisco, CA", job.OnSite, now.Add(-time.Hour))
+		p.Company = "Stripe"
+		p.Description += extra
+		return p
+	}
+	if d := e.Evaluate(ctx, sf(""), now); !d.Accept {
+		t.Fatalf("baseline San Francisco job must pass: %+v", d)
+	}
+	if d := e.Evaluate(ctx, sf(" An active Security Clearance is required."), now); d.Accept || !strings.Contains(d.Reason, "Security Clearance") {
+		t.Errorf("clearance without sponsorship: %+v", d)
+	}
+	if d := e.Evaluate(ctx, sf(" Security Clearance required. Visa sponsorship available."), now); !d.Accept {
+		t.Errorf("clearance with sponsorship offered must pass: %+v", d)
+	}
+}
+
+func TestSalaryFloorByWorkplace(t *testing.T) {
+	ctx := context.Background()
+	e, now := engine(t, "en")
+	withSalary := func(loc string, wp job.Workplace, salary string) *job.Posting {
+		p := posting("iOS Engineer", loc, wp, now.Add(-time.Hour))
+		p.Company, p.Salary = "Stripe", salary
+		return p
+	}
+	cases := []struct {
+		name   string
+		p      *job.Posting
+		accept bool
+	}{
+		{"remote euro below", withSalary("Remote - Europe", job.Remote, "€50K - €80K"), false},
+		{"remote euro above", withSalary("Remote - Europe", job.Remote, "€75K - €90K"), true},
+		{"remote dollar above", withSalary("Remote, US", job.Remote, "$80K - $120K"), true},
+		{"remote dollar below", withSalary("Remote, US", job.Remote, "$60K - $80K"), false},
+		{"onsite dollar below", withSalary("San Francisco, CA", job.OnSite, "$180K - $250K"), false},
+		{"onsite dollar above", withSalary("San Francisco, CA", job.OnSite, "$210K - $250K"), true},
+		{"pound has no floor", withSalary("Remote - Europe", job.Remote, "£40K - £50K"), true},
+		{"no salary", withSalary("Remote - Europe", job.Remote, ""), true},
+	}
+	for _, c := range cases {
+		d := e.Evaluate(ctx, c.p, now)
+		if d.Accept != c.accept || (!c.accept && !strings.Contains(d.Reason, "salary")) {
+			t.Errorf("%s: %+v", c.name, d)
+		}
+	}
+}
+
 func TestUSRemoteBlockTermsAndBrazil(t *testing.T) {
 	ctx := context.Background()
 	e, now := engine(t, "en")
@@ -85,6 +135,25 @@ func TestUSRemoteBlockTermsAndBrazil(t *testing.T) {
 	br.Company = "Nubank"
 	if d := e.Evaluate(ctx, br, now); !d.Accept || d.Region != "remote:Brazil" {
 		t.Errorf("Nubank: %+v", d)
+	}
+}
+
+func TestUnknownWorkplaceNamingOnlyACountryIsJudgedAsRemote(t *testing.T) {
+	ctx := context.Background()
+	e, now := engine(t, "pt")
+	ifood := posting("iOS Software Engineer Sênior", "Brasil", job.WorkplaceUnknown, now.Add(-time.Hour))
+	ifood.Company, ifood.Locations = "iFood", []string{"IFOOD "}
+	if d := e.Evaluate(ctx, ifood, now); !d.Accept || d.Region != "remote:Brazil" {
+		t.Errorf("country-only location: %+v", d)
+	}
+	small := posting("iOS Engineer", "Brasil", job.WorkplaceUnknown, now.Add(-time.Hour))
+	if d := e.Evaluate(ctx, small, now); d.Accept || !strings.Contains(d.Reason, "large_company_whitelist") {
+		t.Errorf("country-only location still follows the remote rules: %+v", d)
+	}
+	city := posting("iOS Engineer", "São Paulo, Brasil", job.WorkplaceUnknown, now.Add(-time.Hour))
+	city.Company = "iFood"
+	if d := e.Evaluate(ctx, city, now); d.Accept || !strings.Contains(d.Reason, "not an allowed city") {
+		t.Errorf("a city keeps the on-site rules: %+v", d)
 	}
 }
 

@@ -556,6 +556,7 @@ func (r Recruitee) FetchBoard(ctx context.Context, c *Client, slug string, _ fun
 			OnSite          bool     `json:"on_site"`
 			CareersURL      string   `json:"careers_url"`
 			CareersApplyURL string   `json:"careers_apply_url"`
+			Slug            string   `json:"slug"`
 			PublishedAt     string   `json:"published_at"`
 			CompanyName     string   `json:"company_name"`
 			Tags            []string `json:"tags"`
@@ -569,10 +570,14 @@ func (r Recruitee) FetchBoard(ctx context.Context, c *Client, slug string, _ fun
 		html := o.Description + "<h3>Requirements</h3>" + o.Requirements
 		p := job.Posting{
 			Source: "recruitee", ExternalID: slug + ":" + strconv.FormatInt(o.ID, 10), CompanySlug: slug,
+			ATS:     job.ATSRecruitee,
 			Company: orDefault(o.CompanyName, titleCase(slug)), Title: o.Title,
 			Location: orDefault(o.Location, strings.Join(nonEmpty(o.City, o.Country), ", ")),
 			URL:      o.CareersURL, ApplyURL: o.CareersApplyURL, DescriptionHTML: html,
 			Description: textutil.HTMLToText(html), Requirements: textutil.HTMLToText(o.Requirements), Tags: o.Tags,
+		}
+		if o.Slug != "" {
+			p.ApplyURL = job.ATSRef{ATS: job.ATSRecruitee, Slug: slug, JobID: o.Slug}.FormURL()
 		}
 		if o.CountryCode != "" {
 			p.Countries = []string{o.CountryCode}
@@ -636,9 +641,10 @@ func (p Personio) FetchBoard(ctx context.Context, c *Client, slug string, _ func
 		}
 		html := b.String()
 		post := job.Posting{
-			Source: "personio", ExternalID: slug + ":" + pos.ID, CompanySlug: slug,
+			Source: "personio", ExternalID: slug + ":" + pos.ID, CompanySlug: slug, ATS: job.ATSPersonio,
 			Company: orDefault(pos.Subcompany, titleCase(slug)), Title: pos.Name, Location: pos.Office,
-			Locations: pos.AdditionalOffices, URL: base + "/job/" + pos.ID, ApplyURL: base + "/job/" + pos.ID,
+			Locations: pos.AdditionalOffices, URL: base + "/job/" + pos.ID,
+			ApplyURL:        job.ATSRef{ATS: job.ATSPersonio, Slug: slug, JobID: pos.ID}.FormURL(),
 			DescriptionHTML: html, Description: textutil.HTMLToText(html), Requirements: strings.Join(reqs, "\n"),
 		}
 		if job.ParseWorkplace(pos.Office) == job.Remote {
@@ -694,7 +700,7 @@ func (t Teamtailor) FetchBoard(ctx context.Context, c *Client, slug string, _ fu
 			p.Locations = it.All("name")
 		}
 		p.PublishedAt, p.DateOnly = parseTime(it.Get("pubdate"))
-		out = append(out, p)
+		out = append(out, withATS(p))
 	}
 	return out, nil
 }

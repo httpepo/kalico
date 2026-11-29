@@ -21,6 +21,15 @@ func TestParseATSURL(t *testing.T) {
 		{"https://jobs.ashbyhq.com/ramp/7458d4e9/application", ATSRef{ATS: ATSAshby, Slug: "ramp", JobID: "7458d4e9"}, true},
 		{"https://apply.workable.com/huggingface/j/ABC123/", ATSRef{ATS: ATSWorkable, Slug: "huggingface", JobID: "ABC123"}, true},
 		{"https://apply.workable.com/j/2EB3D29E9B", ATSRef{ATS: ATSWorkable, Slug: "", JobID: "2EB3D29E9B"}, true},
+		{"https://box8.recruitee.com/o/ios-developer", ATSRef{ATS: ATSRecruitee, Slug: "box8", JobID: "ios-developer"}, true},
+		{"https://box8.recruitee.com/o/ios-developer/c/new", ATSRef{ATS: ATSRecruitee, Slug: "box8", JobID: "ios-developer"}, true},
+		{"https://sensorberg.jobs.personio.de/job/2538655?display=en", ATSRef{ATS: ATSPersonio, Slug: "sensorberg", JobID: "2538655"}, true},
+		{"https://sensorberg.jobs.personio.com/job/2538655/apply", ATSRef{ATS: ATSPersonio, Slug: "sensorberg", JobID: "2538655"}, true},
+		{"https://maersk.teamtailor.com/jobs/1764885-ios-developer", ATSRef{ATS: ATSTeamtailor, Slug: "maersk", JobID: "1764885"}, true},
+		{"https://maersk.teamtailor.com/jobs/1764885/applications/new", ATSRef{ATS: ATSTeamtailor, Slug: "maersk", JobID: "1764885"}, true},
+		{"https://www.recruitee.com/o/ios-developer", ATSRef{}, false},
+		{"https://maersk.teamtailor.com/jobs", ATSRef{}, false},
+		{"https://sensorberg.jobs.personio.de/", ATSRef{}, false},
 		{"https://acme.myworkdayjobs.com/en-US/careers/job/123", ATSRef{}, false},
 		{"not a url", ATSRef{}, false},
 	}
@@ -39,6 +48,15 @@ func TestParseATSURL(t *testing.T) {
 	if u := (ATSRef{ATS: ATSGreenhouse, Slug: "acme", JobID: "7", EU: true}).FormURL(); u != "https://job-boards.eu.greenhouse.io/acme/jobs/7" {
 		t.Errorf("greenhouse EU FormURL = %q", u)
 	}
+	for ref, want := range map[ATSRef]string{
+		{ATS: ATSRecruitee, Slug: "box8", JobID: "ios-developer"}: "https://box8.recruitee.com/o/ios-developer/c/new",
+		{ATS: ATSPersonio, Slug: "sensorberg", JobID: "2538655"}:  "https://sensorberg.jobs.personio.de/job/2538655/apply?language=en&display=en",
+		{ATS: ATSTeamtailor, Slug: "maersk", JobID: "1764885"}:    "https://maersk.teamtailor.com/jobs/1764885/applications/new",
+	} {
+		if u := ref.FormURL(); u != want {
+			t.Errorf("%s FormURL = %q, want %q", ref.ATS, u, want)
+		}
+	}
 }
 
 func TestHostStatus(t *testing.T) {
@@ -50,6 +68,19 @@ func TestHostStatus(t *testing.T) {
 	}
 	if ok, why := HostStatus("https://careers.acme.com/apply"); ok || why != "domain outside the whitelist" {
 		t.Errorf("custom = %v %q", ok, why)
+	}
+	for _, u := range []string{"https://box8.recruitee.com/o/x/c/new", "https://acme.jobs.personio.de/job/1/apply",
+		"https://acme.jobs.personio.com/job/1", "https://maersk.teamtailor.com/jobs/1/applications/new"} {
+		if ok, why := HostStatus(u); !ok {
+			t.Errorf("%s should be whitelisted: %q", u, why)
+		}
+	}
+	if ok, _ := HostStatus("https://evilrecruitee.com/o/x"); ok {
+		t.Error("a host merely ending in recruitee.com must not be whitelisted")
+	}
+	j := &Job{Posting: Posting{URL: "https://box8.recruitee.com/o/ios-developer", ApplyURL: "https://box8.recruitee.com/o/ios-developer/c/new"}}
+	if ch, ref, why := ApplyChannel(j); ch != ATSRecruitee || ref.Slug != "box8" {
+		t.Errorf("recruitee channel = %q %+v %q", ch, ref, why)
 	}
 }
 
