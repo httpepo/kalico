@@ -47,6 +47,18 @@ func (s *Store) LastSourceRun(ctx context.Context, source string) (time.Time, bo
 	return time.Unix(t.Int64, 0), true, nil
 }
 
+// LastSourceRunFailedWith returns when the source last started a run whose
+// error begins with prefix.
+func (s *Store) LastSourceRunFailedWith(ctx context.Context, source, prefix string) (time.Time, bool, error) {
+	var t sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT MAX(started_at) FROM source_runs WHERE source = ? AND substr(error, 1, ?) = ?`,
+		source, len(prefix), prefix).Scan(&t)
+	if err != nil || !t.Valid {
+		return time.Time{}, false, err
+	}
+	return time.Unix(t.Int64, 0), true, nil
+}
+
 // SourceRunsSince counts runs of a source started at or after since.
 func (s *Store) SourceRunsSince(ctx context.Context, source string, since time.Time) (int, error) {
 	var n int

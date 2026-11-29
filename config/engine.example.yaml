@@ -15,6 +15,9 @@ sources:
   timeout_seconds: 30
   max_boards_per_cycle: 600   # company boards polled per `collect`
   cold_poll_hours: 24         # boards without a relevant posting in 30 days
+  rate_limit_cooldown_minutes: 240   # a source that answered 429 is left alone this long, even across restarts
+  # Each ATS also takes min_interval_minutes (default 25): the least time between
+  # two runs, so a daemon restart does not poll the boards it just read.
   # Seed company slugs per ATS. Common Crawl discovery adds more over time;
   # slugs that answer 404 three times in a row are deactivated.
   greenhouse:

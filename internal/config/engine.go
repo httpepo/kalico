@@ -63,6 +63,9 @@ type Sources struct {
 	// ColdPollHours is how often boards without a relevant posting in the
 	// last 30 days are polled; "hot" boards are polled every cycle.
 	ColdPollHours int `yaml:"cold_poll_hours"`
+	// RateLimitCooldownMinutes is how long a source whose host answered 429
+	// is left alone, across restarts and forced runs.
+	RateLimitCooldownMinutes int `yaml:"rate_limit_cooldown_minutes"`
 
 	Greenhouse      ATSSource `yaml:"greenhouse"`
 	Lever           ATSSource `yaml:"lever"`
@@ -94,6 +97,9 @@ type ATSSource struct {
 	// run (never above sources.max_boards_per_cycle) and reads them in
 	// rotation: least recently polled first, hot or not.
 	MaxBoardsPerCycle int `yaml:"max_boards_per_cycle"`
+	// MinIntervalMinutes is the least time between two runs of this ATS, so
+	// a daemon restarting mid-interval does not poll its boards again.
+	MinIntervalMinutes int `yaml:"min_interval_minutes"`
 }
 
 // On reports whether the source is enabled (default true).
@@ -105,6 +111,15 @@ func (s ATSSource) On() bool { return s.Enabled == nil || *s.Enabled }
 const (
 	workableBoardsPerCycle = 100
 	workableRatePerSecond  = 0.5
+)
+
+// A binary or config change restarts the 30-minute cycle at once: 25 minutes
+// between ATS runs keeps that restart off the boards just polled. On
+// 2026-11-29 a restart 10 minutes after a Workable run got a 429, and Workable
+// refused requests for hours after the 28/11 block.
+const (
+	atsMinIntervalMinutes    = 25
+	rateLimitCooldownMinutes = 240
 )
 
 // BoardsPerCycle is how many boards of the ATS one collect run polls.
@@ -359,10 +374,12 @@ func (e *Engine) applyDefaults() {
 	setStr(&s.UserAgent, "job-engine/1.0 (+https://github.com/httpepo/kalico)")
 	setInt(&s.MaxBoardsPerCycle, 600)
 	setInt(&s.ColdPollHours, 24)
+	setInt(&s.RateLimitCooldownMinutes, rateLimitCooldownMinutes)
 	setInt(&s.Workable.MaxBoardsPerCycle, workableBoardsPerCycle)
 	setF(&s.Workable.RatePerSecond, workableRatePerSecond)
 	for _, a := range []*ATSSource{&s.Greenhouse, &s.Lever, &s.Ashby, &s.Workable, &s.SmartRecruiters, &s.Recruitee, &s.Personio, &s.Teamtailor} {
 		setF(&a.RatePerSecond, 5)
+		setInt(&a.MinIntervalMinutes, atsMinIntervalMinutes)
 	}
 	boards := []struct {
 		b        *BoardSource

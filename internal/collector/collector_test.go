@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -441,6 +442,47 @@ func TestCollectorRun(t *testing.T) {
 	}
 }
 
+func TestOne429LeavesTheSourceAloneOnTheNextRuns(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	store.Now = func() time.Time { return now }
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	off := false
+	settings := config.Sources{Concurrency: 1, MaxBoardsPerCycle: 10, ColdPollHours: 24, RateLimitCooldownMinutes: 240,
+		Greenhouse: config.ATSSource{Slugs: []string{"acme"}, MinIntervalMinutes: 5}, Discovery: config.Discovery{Enabled: &off}}
+	r, err := config.LoadProfileRules(filepath.Join("..", "..", "config", "profile_rules.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	col := &Collector{Store: store, Rules: &rules.Engine{Rules: r, Visa: store, Now: store.Now}, Settings: settings,
+		Client: client(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Boards: []BoardFetcher{Greenhouse{Base: srv.URL}},
+		Feeds: []FeedFetcher{}, Discovery: &Discovery{Base: srv.URL}}
+	if _, err := col.Run(ctx, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	first := requests.Load()
+	if first == 0 {
+		t.Fatal("the first run made no request")
+	}
+	now = now.Add(10 * time.Minute)
+	if _, err := col.Run(ctx, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != first {
+		t.Errorf("the run after a 429 sent %d more request(s)", got-first)
+	}
+}
+
 func TestFindATS(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -515,11 +557,72 @@ func TestRemotiveDailyCallCeiling(t *testing.T) {
 	store.Now = func() time.Time { return t0.Add(7 * time.Hour) }
 	col := &Collector{Store: store}
 	col.Settings.Remotive = config.BoardSource{MinIntervalMinutes: 360, Queries: []string{"ios"}}
-	if due, why, _ := col.feedDue(ctx, "remotive", false); !due {
+	if due, why, _ := col.sourceDue(ctx, "remotive", false); !due {
 		t.Errorf("3rd single-query call of the day refused: %s", why)
 	}
 	col.Settings.Remotive.Queries = []string{"ios", "swift"}
-	if due, _, _ := col.feedDue(ctx, "remotive", true); due {
+	if due, _, _ := col.sourceDue(ctx, "remotive", true); due {
 		t.Error("2 runs x 2 queries already made: a 3rd run would exceed 4 calls/day")
+	}
+}
+
+func boardSourceStore(t *testing.T, t0 time.Time, runErr error) *db.Store {
+	t.Helper()
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	store.Now = func() time.Time { return t0 }
+	id, _ := store.StartSourceRun(ctx, "workable")
+	store.FinishSourceRun(ctx, id, 40, 0, runErr)
+	return store
+}
+
+func TestBoardSourceWaitsItsIntervalAcrossRestarts(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Now()
+	store := boardSourceStore(t, t0, nil)
+	col := &Collector{Store: store}
+	col.Settings.Workable = config.ATSSource{MinIntervalMinutes: 25}
+	col.Settings.RateLimitCooldownMinutes = 240
+	store.Now = func() time.Time { return t0.Add(10 * time.Minute) }
+	if due, _, _ := col.sourceDue(ctx, "workable", false); due {
+		t.Error("a restart 10 minutes after the last run polled Workable again")
+	}
+	store.Now = func() time.Time { return t0.Add(26 * time.Minute) }
+	if due, why, _ := col.sourceDue(ctx, "workable", false); !due {
+		t.Errorf("the next cycle skipped Workable: %s", why)
+	}
+}
+
+func TestRateLimitCooldownHoldsEvenWhenForced(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Now()
+	store := boardSourceStore(t, t0, pausedRunError(2, nil))
+	col := &Collector{Store: store}
+	col.Settings.Workable = config.ATSSource{MinIntervalMinutes: 25}
+	col.Settings.RateLimitCooldownMinutes = 240
+	store.Now = func() time.Time { return t0.Add(2 * time.Hour) }
+	if due, _, _ := col.sourceDue(ctx, "workable", true); due {
+		t.Error("Workable polled again 2 hours after a 429")
+	}
+	store.Now = func() time.Time { return t0.Add(241 * time.Minute) }
+	if due, why, _ := col.sourceDue(ctx, "workable", false); !due {
+		t.Errorf("the cooldown never ends: %s", why)
+	}
+}
+
+func TestRefusedBoardsWithoutPauseHaveNoCooldown(t *testing.T) {
+	ctx := context.Background()
+	t0 := time.Now()
+	store := boardSourceStore(t, t0, errors.New("1 error(s), first: GET https://1daysooner.recruitee.com/api/offers: 403 Forbidden"))
+	col := &Collector{Store: store}
+	col.Settings.Workable = config.ATSSource{MinIntervalMinutes: 25}
+	col.Settings.RateLimitCooldownMinutes = 240
+	store.Now = func() time.Time { return t0.Add(30 * time.Minute) }
+	if due, why, _ := col.sourceDue(ctx, "workable", false); !due {
+		t.Errorf("a disabled board's 403 paused the whole source: %s", why)
 	}
 }
