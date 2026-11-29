@@ -532,6 +532,35 @@ func TestHeardAboutPrefersTheCompanySite(t *testing.T) {
 	}
 }
 
+// The report of a real application attaches the resume and lists the field
+// the model had to answer, so it can go to qa_memory.yaml.
+func TestApplicationReportOfARealApplication(t *testing.T) {
+	fx := &fixture{}
+	srv := fx.server(t)
+	r, _, j, _ := newRunner(t, srv, "/gh-react")
+	r.QA.Answers = append(r.QA.Answers,
+		config.QAEntry{Patterns: []string{"hear about"}, Answer: "Company careers page"},
+		config.QAEntry{Patterns: []string{"ios experience"}, Answer: "8"},
+		config.QAEntry{Patterns: []string{"work from the office"}, Answer: "Yes"})
+	var reports []Report
+	r.Report = func(_ context.Context, rep Report) { reports = append(reports, rep) }
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if out := r.Apply(ctx, j); out.Status != job.StatusSubmitted {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if len(reports) != 1 {
+		t.Fatalf("reports = %+v", reports)
+	}
+	rep := reports[0]
+	if len(rep.Attachments) != 1 || rep.Attachments[0].Filename != "Acme_iOS.pdf" {
+		t.Errorf("attachments = %+v", rep.Attachments)
+	}
+	if !strings.Contains(rep.Body, "the model answered") || !strings.Contains(rep.Body, "qa_memory.yaml") {
+		t.Errorf("the model-answered field is not reported:\n%s", rep.Body)
+	}
+}
+
 func TestChooseOptionFallbacks(t *testing.T) {
 	opts := func(texts ...string) []Option {
 		out := make([]Option, len(texts))
