@@ -104,6 +104,26 @@ func rejectedJob(t *testing.T, q *Requeuer, title, reason, audit string) *job.Jo
 	return j
 }
 
+type englishOnly struct{}
+
+func (englishOnly) Detect(string) string { return "en" }
+
+// A reopened job takes the language and region of the new evaluation: jobs
+// stored without a language never met geo_review.apply_languages (Paired,
+// 29/11/2026).
+func TestReopenedJobTakesTheNewLanguageAndRegion(t *testing.T) {
+	ctx := context.Background()
+	q, store, _ := newRequeuer(t)
+	q.Rules.Lang = englishOnly{}
+	j := rejectedJob(t, q, "Senior iOS Engineer", "geo review", "REVISAO_MANUAL_GEO")
+	if got := q.RequeueIDs(ctx, []int64{j.ID}); got[0].Status != job.StatusNew {
+		t.Fatalf("requeue = %+v", got[0])
+	}
+	if after := stored(t, store, j.ID); after.Language != "en" || after.Region != "remote:Europe" {
+		t.Errorf("language = %q, region = %q", after.Language, after.Region)
+	}
+}
+
 func TestRequeueTakesOnlyFailedAndRejectedJobs(t *testing.T) {
 	ctx := context.Background()
 	q, store, b := newRequeuer(t)
@@ -717,7 +737,7 @@ func TestReopenedJobFailuresCountForTheBreaker(t *testing.T) {
 	if err := r.Store.SetStatus(ctx, j.ID, job.StatusRejected, "coverage 60% < 75% (missing XCTest); tversky 0.49"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Store.ReopenRejected(ctx, j.ID, "reevaluated after master_cv.yaml changed"); err != nil {
+	if _, err := r.Store.ReopenRejected(ctx, j.ID, db.Reopening{Reason: "reevaluated after master_cv.yaml changed"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Store.SetStatus(ctx, j.ID, job.StatusQueued, "approved by the auditor"); err != nil {

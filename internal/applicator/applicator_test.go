@@ -21,6 +21,7 @@ import (
 	"github.com/httpepo/kalico/internal/job"
 	"github.com/httpepo/kalico/internal/mail"
 	"github.com/httpepo/kalico/internal/matcher"
+	"github.com/httpepo/kalico/internal/textutil"
 )
 
 // chromeBin finds a browser for integration tests ($CHROME_BIN, the local
@@ -471,6 +472,15 @@ func TestPortugueseDemographicQuestionsAreDeclined(t *testing.T) {
 		{"3", "Não quero responder"}}
 	if o, ok := ChooseOption(opts, "decline"); !ok || o.Value != "3" {
 		t.Errorf("ChooseOption(decline) = %+v %v", o, ok)
+	}
+}
+
+// The prompt shown by the iFood board after submit (29/11/2026).
+func TestPortugueseSecurityCodePromptIsRecognized(t *testing.T) {
+	text := textutil.Padded("Um código de verificação foi enviado para ana@souza.dev. Para enviar sua inscrição, digite " +
+		"o código de 8 caracteres para confirmar que você é uma pessoa. Código de segurança Enviar inscrição")
+	if _, ok := textutil.ContainsAnyPhrase(text, codePhrases); !ok {
+		t.Error("the Portuguese security code prompt is not recognized")
 	}
 }
 

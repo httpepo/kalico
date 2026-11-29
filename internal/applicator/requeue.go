@@ -201,13 +201,15 @@ func (q *Requeuer) requeue(ctx context.Context, j *job.Job) Requeued {
 // the coverage and the auditor are the next match's.
 func (q *Requeuer) reopen(ctx context.Context, j *job.Job, prefix string) Requeued {
 	res := unchanged(j, "")
-	if d := q.Rules.EvaluateIgnoringAge(ctx, &j.Posting); !d.Accept {
+	d := q.Rules.EvaluateIgnoringAge(ctx, &j.Posting)
+	if !d.Accept {
 		if res.Err = q.Store.SetStatusFrom(ctx, j.ID, job.StatusRejected, job.StatusSkippedRules, d.Reason); res.Err == nil {
 			res.Status, res.Detail = job.StatusSkippedRules, d.Reason
 		}
 		return res
 	}
-	n, err := q.Store.ReopenRejected(ctx, j.ID, textutil.Truncate(prefix+j.Reason, 500))
+	n, err := q.Store.ReopenRejected(ctx, j.ID,
+		db.Reopening{Reason: textutil.Truncate(prefix+j.Reason, 500), Language: d.Language, Region: d.Region})
 	if err != nil {
 		res.Err = err
 		return res
