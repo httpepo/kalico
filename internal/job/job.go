@@ -45,7 +45,7 @@ const (
 	StatusRejected             Status = "REJECTED"    // matcher gate/coverage or auditor REJEITADA
 	StatusReviewGeo            Status = "REVIEW_GEO"  // auditor REVISAO_MANUAL_GEO
 	StatusGapPartial           Status = "GAP_PARTIAL" // auditor GAP_PARCIAL
-	StatusQueued               Status = "QUEUED"      // auditor ALTA_ADERENCIA + resume compiled
+	StatusQueued               Status = "QUEUED"      // ALTA_ADERENCIA, or REVISAO_MANUAL_GEO in geo_review.apply_languages, + resume compiled
 	StatusSubmitted            Status = "SUBMITTED"
 	StatusConfirmed            Status = "CONFIRMED"
 	StatusSkippedCooldown      Status = "SKIPPED_COOLDOWN"

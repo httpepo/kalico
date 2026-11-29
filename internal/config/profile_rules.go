@@ -11,6 +11,15 @@ type ProfileRules struct {
 	WorkplaceRules WorkplaceRules `yaml:"workplace_rules"`
 	StackRules     StackRules     `yaml:"stack_rules"`
 	SalaryFloor    SalaryFloor    `yaml:"salary_floor"`
+	GeoReview      GeoReview      `yaml:"geo_review"`
+}
+
+// GeoReview decides what happens to a strong match whose only doubt is the
+// location or the work authorization (auditor REVISAO_MANUAL_GEO).
+type GeoReview struct {
+	// ApplyLanguages lists the posting languages applied to anyway, hoping
+	// for visa sponsorship; any other language waits for a person.
+	ApplyLanguages []string `yaml:"apply_languages"`
 }
 
 // SalaryFloor is the minimum annual salary per currency (ISO 4217 code),

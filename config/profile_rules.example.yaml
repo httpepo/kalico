@@ -68,6 +68,12 @@ salary_floor:
     EUR: 140000
     BRL: 156000    # R$ 13k/month
 
+# Strong matches whose only doubt is the location or the work authorization
+# (auditor REVISAO_MANUAL_GEO): postings in these languages are applied to
+# anyway, hoping for visa sponsorship; the others wait in REVIEW_GEO.
+geo_review:
+  apply_languages: ["en"]
+
 stack_rules:
   must_have_any: ["Swift", "iOS", "SwiftUI", "UIKit", "macOS", "watchOS"]
   # Rejected when required (title or must-have section) and absent from the

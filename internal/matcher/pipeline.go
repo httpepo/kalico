@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -213,6 +214,9 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		audit, _ := json.Marshal(v)
 		status := StatusFor(v.Category)
 		reason := orEmpty(v.Overridden, v.Summary)
+		if status == job.StatusReviewGeo && m.appliesDespiteGeo(c.job) {
+			status, reason = job.StatusQueued, geoReviewAppliedPrefix+reason
+		}
 		path := ""
 		if status == job.StatusQueued {
 			if path, err = m.Resume.Build(ctx, c.job, v); err != nil {
@@ -237,6 +241,14 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// geoReviewAppliedPrefix starts the reason of a REVIEW_GEO verdict queued
+// because the posting is in one of geo_review.apply_languages.
+const geoReviewAppliedPrefix = "applied despite the location doubt, hoping for visa sponsorship: "
+
+func (m *Matcher) appliesDespiteGeo(j *job.Job) bool {
+	return j.Language != "" && slices.Contains(m.Rules.GeoReview.ApplyLanguages, j.Language)
 }
 
 // Reasons of the REJECTED jobs that master_cv.yaml decides: the negative gate,
