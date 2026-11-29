@@ -63,9 +63,15 @@ type Runner struct {
 	// Changed reports that the binary or a config file changed since the
 	// daemon started; the daemon then exits so launchd starts the new version.
 	Changed func() bool
-	// Notify sends an alert (notify.Notifier.Send): each application sent
-	// and each paused adapter. A non-empty key rate-limits a recurring one.
+	// Notify sends an alert (notify.Notifier.Send): each paused adapter, and
+	// each application sent when Report is nil. A non-empty key rate-limits
+	// a recurring one.
 	Notify func(ctx context.Context, key, subject, body string)
+	// Report sends the report of each application sent, resume attached
+	// (notify.Notifier.SendReport).
+	Report func(ctx context.Context, rep Report)
+	// Summarizer writes the job and company summaries of the report.
+	Summarizer *Summarizer
 }
 
 // Outcome reports one attempt.
@@ -134,10 +140,11 @@ func (r *Runner) Apply(ctx context.Context, j *job.Job) Outcome {
 	}
 	var status job.Status
 	var detail string
+	notes := &Notes{}
 	if ch.Name == job.ChannelEmail {
 		status, detail = r.applyEmail(ctx, j)
 	} else {
-		status, detail = r.applyBrowser(ctx, j, ch)
+		status, detail = r.applyBrowser(ctx, j, ch, notes)
 	}
 	out.Attempted = status == job.StatusSubmitted || status == job.StatusFailed
 	if r.DryRun {
@@ -171,7 +178,7 @@ func (r *Runner) Apply(ctx context.Context, j *job.Job) Outcome {
 		}
 	}
 	if status == job.StatusSubmitted {
-		r.notify(ctx, "", "Applied to "+j.Company+" — "+j.Title, appliedBody(j, ch.Name, detail))
+		r.report(ctx, j, ch.Name, detail, notes)
 	}
 	out.Status, out.Detail = status, detail
 	return out
@@ -183,18 +190,19 @@ func (r *Runner) notify(ctx context.Context, key, subject, body string) {
 	}
 }
 
-// appliedBody is the alert sent after each application.
-func appliedBody(j *job.Job, channel, detail string) string {
-	link := j.URL
-	if link == "" {
-		link = j.ApplyURL
+// report sends the report of a submitted application, or a plain alert
+// without Report.
+func (r *Runner) report(ctx context.Context, j *job.Job, channel, detail string, notes *Notes) {
+	if r.DryRun || (r.Report == nil && r.Notify == nil) {
+		return
 	}
-	if channel == job.ChannelEmail {
-		channel = "e-mail to " + j.ApplyEmail
+	ctx = context.WithoutCancel(ctx)
+	rep := applicationReport(j, channel, detail, r.Summarizer.Summarize(ctx, j), notes)
+	if r.Report != nil {
+		r.Report(ctx, rep)
+		return
 	}
-	return fmt.Sprintf("Company: %s\nJob: %s\nLocation: %s\nChannel: %s\nPosting: %s\nResume: %s\nResult: %s\n\n"+
-		"Every application: ./bin/job-engine status\n", j.Company, j.Title, orDefault(j.Location, "-"), channel, link,
-		filepath.Base(j.ResumePath), detail)
+	r.notify(ctx, "", rep.Subject, rep.Body)
 }
 
 func (r *Runner) alert(ctx context.Context, key, msg string) {
@@ -433,7 +441,7 @@ func (r *Runner) launch() (*Browser, error) {
 	return Launch(LaunchOptions{Bin: r.Browser.ChromePath, ProfileDir: r.ProfileDir, Headless: r.Browser.IsHeadless()})
 }
 
-func (r *Runner) applyBrowser(ctx context.Context, j *job.Job, ch Channel) (status job.Status, detail string) {
+func (r *Runner) applyBrowser(ctx context.Context, j *job.Job, ch Channel, notes *Notes) (status job.Status, detail string) {
 	adapter := Adapters[ch.Name]
 	b, err := r.launch()
 	if err != nil {
@@ -470,7 +478,7 @@ func (r *Runner) applyBrowser(ctx context.Context, j *job.Job, ch Channel) (stat
 	} else if !c.OK() {
 		return c.Status, c.Reason
 	}
-	filled, st, why := r.fillForm(ctx, page, j)
+	filled, st, why := r.fillForm(ctx, page, j, notes)
 	if st != "" {
 		return st, why
 	}
@@ -484,8 +492,8 @@ func (r *Runner) applyBrowser(ctx context.Context, j *job.Job, ch Channel) (stat
 }
 
 // fillForm discovers, plans and fills the form. A non-empty status ends
-// the attempt.
-func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job) (int, job.Status, string) {
+// the attempt; what could be improved goes to notes.
+func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job, notes *Notes) (int, job.Status, string) {
 	fields, err := Discover(page)
 	if err != nil {
 		return 0, job.StatusFailed, err.Error()
@@ -529,8 +537,13 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job) (int,
 		if st != "" {
 			return 0, st, why
 		}
+		for _, a := range extra {
+			notes.Warn("the model answered %q with %q (confidence %.2f): save the answer in qa_memory.yaml",
+				fieldName(a.Field), textutil.Truncate(a.Value, 120), a.Confidence)
+		}
 		answers = append(answers, extra...)
 	}
+	warnEmptyOptionalFields(fields, answers, notes)
 	filled := 0
 	for _, a := range answers {
 		if err := ctx.Err(); err != nil {
@@ -540,6 +553,7 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job) (int,
 			switch {
 			case !a.Field.Required:
 				r.log().Debug("optional field not filled", "label", a.Field.Label, "err", err)
+				notes.Warn("optional field %q not filled: %v", fieldName(a.Field), err)
 				continue
 			case errors.Is(err, errNoOption) && a.Source == "llm":
 				return filled, job.StatusSkippedLowConfidence, fmt.Sprintf("model answer for %q fits no option: %v", a.Field.Label, err)
@@ -549,6 +563,7 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job) (int,
 				if st, why := r.chooseWithModel(ctx, page, j, a.Field); st != "" {
 					return filled, st, why
 				}
+				notes.Warn("the saved answer %q fit no option of %q; the model chose one", a.Value, fieldName(a.Field))
 			default:
 				return filled, job.StatusFailed, fmt.Sprintf("fill %q: %v", a.Field.Label, err)
 			}
@@ -557,6 +572,35 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job) (int,
 		r.Human.Pause(ctx)
 	}
 	return filled, "", ""
+}
+
+// warnEmptyOptionalFields notes the visible optional fields left empty
+// (diversity and consent questions apart): information the CV or
+// qa_memory.yaml could give.
+func warnEmptyOptionalFields(fields []Field, answers []Answer, notes *Notes) {
+	answered := map[string]bool{}
+	for _, a := range answers {
+		answered[a.Field.ID] = true
+	}
+	var empty []string
+	for _, f := range fields {
+		k := Classify(f)
+		name := fieldName(f)
+		if !f.Visible || f.Required || answered[f.ID] || k == KindEEO || k == KindConsent || name == "" {
+			continue
+		}
+		empty = append(empty, name)
+	}
+	if len(empty) > 0 {
+		notes.Warn("optional fields left empty: %s", strings.Join(textutil.UniqueSorted(empty), ", "))
+	}
+}
+
+// fieldName is the label of a field as a person reads it: before the
+// required marker, which some forms follow with the label again.
+func fieldName(f Field) string {
+	label, _, _ := strings.Cut(f.Label, "*")
+	return strings.TrimSpace(orDefault(strings.TrimSpace(label), f.Name))
 }
 
 // chooseWithModel handles a required dropdown whose saved answer matches
@@ -654,7 +698,7 @@ func (r *Runner) submit(ctx context.Context, page *rod.Page, j *job.Job, a Adapt
 		return job.StatusFailed, unconfirmedPrefix + "after security code: " + info
 	case stateInvalid:
 		if attempt == 0 {
-			if _, st, why := r.fillForm(ctx, page, j); st != "" {
+			if _, st, why := r.fillForm(ctx, page, j, nil); st != "" {
 				return st, why
 			}
 			return r.submit(ctx, page, j, a, 1)

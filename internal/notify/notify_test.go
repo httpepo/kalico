@@ -49,6 +49,19 @@ func TestSendRateLimitsRecurringProblems(t *testing.T) {
 	none.Send(ctx, "", "nothing", "no panic") // alerts off
 }
 
+func TestSendReportAttachesFiles(t *testing.T) {
+	m, banners := &fakeMail{}, 0
+	n := &Notifier{Mail: m, To: "me@example.org", Mac: true, banner: func(string, string) error { banners++; return nil }}
+	pdf := mail.Attachment{Filename: "resume.pdf", ContentType: "application/pdf", Data: []byte("%PDF")}
+	n.SendReport(context.Background(), "Applied to Acme — iOS Engineer", "body", []mail.Attachment{pdf})
+	if len(m.sent) != 1 || banners != 1 || m.sent[0].Subject != "[Kalico] Applied to Acme — iOS Engineer" ||
+		len(m.sent[0].Attachments) != 1 || m.sent[0].Attachments[0].Filename != "resume.pdf" {
+		t.Errorf("sent = %+v, banners = %d", m.sent, banners)
+	}
+	var none *Notifier
+	none.SendReport(context.Background(), "nothing", "no panic", nil)
+}
+
 func TestAppleScriptString(t *testing.T) {
 	if got := appleScriptString(`Applied to "Acme" \ Paris` + "\nnext"); got != `Applied to \"Acme\" \\ Paris next` {
 		t.Errorf("escaped = %q", got)

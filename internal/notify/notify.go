@@ -56,8 +56,22 @@ func (n *Notifier) Send(ctx context.Context, key, subject, body string) {
 			n.log().Warn("alert state not saved", "key", key, "err", err)
 		}
 	}
+	n.deliver(ctx, subject, body, nil)
+}
+
+// SendReport delivers the report of an application with its attachments
+// (the resume sent). Delivery failures are logged, never fatal.
+func (n *Notifier) SendReport(ctx context.Context, subject, body string, attachments []mail.Attachment) {
+	if n == nil {
+		return
+	}
+	n.deliver(ctx, subject, body, attachments)
+}
+
+func (n *Notifier) deliver(ctx context.Context, subject, body string, attachments []mail.Attachment) {
 	if n.Mail != nil && n.To != "" {
-		if err := n.Mail.Send(ctx, mail.Outgoing{To: n.To, Subject: mail.AlertPrefix + " " + subject, Body: body}); err != nil {
+		m := mail.Outgoing{To: n.To, Subject: mail.AlertPrefix + " " + subject, Body: body, Attachments: attachments}
+		if err := n.Mail.Send(ctx, m); err != nil {
 			n.log().Warn("alert e-mail not sent", "subject", subject, "err", err)
 		}
 	}
