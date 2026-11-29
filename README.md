@@ -4,7 +4,7 @@ Autonomous, 100% local job search & application engine, shipped as a single Go
 binary (`job-engine`). It collects remote and targeted on-site tech jobs from
 public ATS endpoints and open job boards, filters them against an immutable
 candidate profile, compiles ATS-proof tailored resumes with Typst and applies on
-its own — up to 20 applications a day, with zero paid APIs. Everything runs on
+its own — at the pace you set (20 applications a day by default), with zero paid APIs. Everything runs on
 your machine: SQLite for state, Ollama for the AI, your Chrome for the forms.
 
 ```text
@@ -31,7 +31,7 @@ ATS APIs + job boards ─► rules engine ─► dedup ─► gate/Tversky ─�
 
 ```bash
 make tidy                       # first build only: adds modernc.org/sqlite and writes go.sum
-make check && make build        # gofmt + vet + tests, then bin/job-engine (CGO_ENABLED=0)
+make check && make build        # gofmt + vet + tests, then bin/job-engine (CGO_ENABLED=0, signed on macOS)
 ./bin/job-engine onboard        # creates data/, copies config/*.example.yaml, checks everything
 ```
 
@@ -45,9 +45,10 @@ and refuses to call them ready while they still hold placeholders. Then:
 2. **`config/qa_memory.yaml`** — fixed answers for knockout questions (work
    authorization, sponsorship, notice period, salary, time zone...). Matched by
    phrase, answered verbatim, never by the model.
-3. **`config/profile_rules.yaml`** — freshness (same day, ≤4h boost, timezone),
-   on-site cities (Curitiba; San Francisco only with H-1B history or a visa
-   mention), remote regions/languages/blocked terms, Brazil big-company list,
+3. **`config/profile_rules.yaml`** — freshness (same day or an age window, ≤4h
+   boost, timezone), on-site cities or whole countries (each with its visa rule and
+   blocked terms), remote regions/languages/blocked terms, Brazil big-company list,
+   salary floors per currency, what to do with geo reviews, requirements to ignore,
    stack must-haves and the negative gate.
 4. **`config/engine.yaml`** — paths, seed company slugs, sources, Ollama models,
    mailbox, browser and every constant of the documentation (all optional).
@@ -98,8 +99,9 @@ This writes and loads two LaunchAgents in `~/Library/LaunchAgents`:
 
 - `com.jobengine.collect` — keeps `cycle --every 3600s` alive: `collect`, then `match --limit 20`,
   every hour (`launchd install --interval 600` for every 10 minutes)
-- `com.jobengine.apply` — keeps `apply --daemon` alive: one application every 20–40 min
-  (random jitter), freshest (<4h) first, at most 20 per local day
+- `com.jobengine.apply` — keeps `apply --daemon` alive: one application every
+  `application.min/max_interval_minutes` (random jitter, 20–40 min by default), freshest
+  (<4h) first, at most `application.max_per_day` per local day (20 by default)
 
 The cycle keeps its own timer (launchd skips `StartInterval` runs that fall while
 the Mac sleeps). While on AC power both agents keep the Mac awake
@@ -121,7 +123,10 @@ On Linux, use `launchd print` as a reference for a cron entry or a systemd timer
 (US, then EU), Ashby, Workable, SmartRecruiters, Recruitee, Personio, Teamtailor,
 Himalayas, RemoteOK, Jobicy (1 req/s), Arbeitnow, Working Nomads, We Work
 Remotely, Hacker News "Who is hiring?" and Remotive (≤4 calls/day). Requests run
-concurrently with per-host rate limits. New company slugs come from the Common
+concurrently with per-host rate limits. Each ATS waits `min_interval_minutes` (25 by
+default) between runs, even when a restart starts a cycle early, and a source that
+answers 429 is left alone for `sources.rate_limit_cooldown_minutes` (240), across
+restarts and forced runs. New company slugs come from the Common
 Crawl index every 7 days; boards that 404 three times are retired, quiet boards
 are polled daily instead of hourly. For board postings the engine follows the
 "Apply" link to the employer's own ATS form (never on Himalayas, whose pages
@@ -133,23 +138,31 @@ is looked up by name on the four ATS APIs (one request each, at most 10 companie
 per collection, a company without board is not looked up again for 30 days; never
 for Himalayas). `boards discovered` counts the boards learned all three ways.
 
-**Rules** (`profile_rules.yaml`): published today in your timezone (date-only
-sources use the first time the engine saw the job), on-site only in the allowed
-cities (SF needs H-1B history in the USCIS table or an explicit sponsorship
-mention), remote only in allowed regions/languages (offline language detection),
-no blocked terms ("US Citizen Only"...), Brazil-remote only at whitelisted
-companies, at least one must-have stack term.
+**Rules** (`profile_rules.yaml`): published today in your timezone, or within
+`max_age_hours` (date-only sources use the first time the engine saw the job),
+on-site only in the allowed cities, or anywhere in a country listed without a city
+(each entry may require H-1B history in the USCIS table or a sponsorship mention,
+and may block terms such as "US Citizen Only" unless sponsorship is offered), remote
+only in allowed regions/languages (offline language detection), no blocked terms,
+Brazil-remote only at whitelisted companies, at least one must-have stack term, and
+a posted salary range starting at or above `salary_floor` for its currency (monthly
+×12, hourly ×2080; postings without a salary pass). A posting that names a country
+but no city or workplace ("Brasil") is judged by that country's remote rules.
 
 **Match.** MinHash/LSH dedup (Jaccard ≥ 0.80, keeps the copy collected from the
 employer's ATS, then the newest posting; jobs skipped by the rules keep their
 reason) → negative gate (React Native, Flutter, Kotlin... as the main stack) →
-skill ontology (Apple synonyms, optional ESCO) → Tversky (α 0.1, β 0.9) and
-weighted must-have coverage ≥ 75% → jobs without an automatic channel are set
+hard requirements the CV does not meet (a degree above the CV's, or a required
+certification; "or equivalent experience" never blocks) → skill ontology (Apple
+synonyms, optional ESCO) → Tversky (α 0.1, β 0.9) and weighted must-have coverage
+≥ 75%, without the requirements listed in `ignored_gaps` → jobs without an automatic channel are set
 aside → BM25F (title 4×, requirements 2×, company 0.3×) fused with Ollama
 embeddings by RRF (k = 60), ×1.25 when ≤4h old → optional cross-encoder (top 60
 → 35) → two-step LLM auditor (free-text analysis, then temperature-0 JSON) with
 deterministic checks: `ALTA_ADERENCIA` (queued, resume compiled),
-`REVISAO_MANUAL_GEO`, `GAP_PARCIAL`, `REJEITADA`.
+`REVISAO_MANUAL_GEO` (queued too when the posting's language is in
+`geo_review.apply_languages`, hoping for visa sponsorship; otherwise left for you),
+`GAP_PARCIAL`, `REJEITADA`. The auditor is told never to count `ignored_gaps`.
 
 **Resume.** Only the top third changes: a title from your list, a two-line
 summary built from facts in the CV, skill order, and the most relevant existing
@@ -158,16 +171,22 @@ bullets. Single-column Typst template, plain-text contact line, verified with
 
 **Apply.** Channel priority: direct e-mail (SMTP, short letter + PDF) → ATS form
 on a whitelisted host (`boards.greenhouse.io`, `job-boards.greenhouse.io`,
-`jobs.lever.co`, `jobs.ashbyhq.com`, `apply.workable.com`). Pre-flight skips
+`jobs.lever.co`, `jobs.ashbyhq.com`, `apply.workable.com`, `*.recruitee.com`,
+`*.jobs.personio.de`/`.com`, `*.teamtailor.com`). Pre-flight skips
 stale jobs, companies applied to in the last 120 days, account walls (Workday,
 Taleo, iCIMS, SuccessFactors, BrassRing, LinkedIn, Indeed, Wellfound, Gupy...),
-visible CAPTCHA/Turnstile/Arkose challenges, identity checks (CLEAR), login
-walls, video/test requirements and more than 2 required free-text questions.
-Forms are filled by label with human typing (45–110 ms per key), honeypots are
-never touched, dropdowns are answered by clicking the matching option, unknown
+visible CAPTCHA/Turnstile/Arkose challenges (also when one shows after the submit
+click, as Lever's hCaptcha does: never solved, `SKIPPED_CAPTCHA`), identity checks
+(CLEAR), login walls, video/test requirements and more than 2 required free-text
+questions.
+Forms are filled by label with human typing (45–110 ms per key; a field the page
+changed meanwhile, as Lever does when it reads the resume, is typed again), honeypots
+are never touched, diversity questions (English or Portuguese) are declined, "how did
+you hear about us" takes the company's site, else Other, else any option but a
+referral, dropdowns are answered by clicking the matching option, unknown
 fields go to the local model through Chrome's Accessibility Tree and are only
-used with confidence ≥ 0.80. Greenhouse security codes are read from the
-mailbox (every 5 s, up to 2 min); confirmation e-mails turn `SUBMITTED` into
+used with confidence ≥ 0.80. Greenhouse security codes (English or Portuguese)
+are read from the mailbox (every 5 s, up to 2 min); confirmation e-mails turn `SUBMITTED` into
 `CONFIRMED`. Three consecutive failures on one ATS pause that adapter for 24 h
 (`status --reset-breakers` resumes it).
 
@@ -237,12 +256,17 @@ A job rejected for a skill the CV lacked gets another chance once the skill is i
 
 - **`onboard` lists ✗ items** — fix them and run it again; it is idempotent.
 - **"Ollama not reachable"** — `brew services start ollama`; `ollama list` must show both models.
-- **Nothing gets queued** — `status` → sources and counters. Same-day freshness is strict
-  by design; `match` prints how many jobs each stage removed.
+- **Nothing gets queued** — `status` → sources and counters. The freshness window and the
+  location rules are strict by design; `match` prints how many jobs each stage removed.
 - **An adapter is PAUSED** — an ATS changed its form or kept failing; check
   `data/logs/failed-*.png` and `alerts.log`, then `status --reset-breakers`.
 - **A job is FAILED** — `status` shows why; fix the cause, then `./bin/job-engine requeue <id>`
   (or `make build` and let the daemon requeue it).
+- **macOS keeps asking for App Management** — `make build` signs `bin/job-engine` with
+  the Apple Development certificate of your keychain and the identifier
+  `com.jobengine.job-engine`, so a permission granted once survives rebuilds (until the
+  certificate is renewed). Without a certificate the binary is signed ad hoc and every
+  build is a new app to macOS.
 - **Mail errors under launchd** — environment variables from your shell are not
   inherited; use `mail.password_command` with the Keychain.
 
