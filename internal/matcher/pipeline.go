@@ -117,6 +117,7 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 			continue
 		}
 		req := Requirements(m.Ontology, j)
+		m.dropIgnoredGaps(req)
 		cov, missing := Coverage(cand, req)
 		reqSet := map[string]bool{}
 		for s := range req {
@@ -192,7 +193,8 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		m.Log.Info("daily capacity already queued; skipping the auditor", "finalists", len(finalists))
 		return res, nil
 	}
-	auditor := &Auditor{LLM: m.LLM, CV: m.CV, QA: m.QA, Ontology: m.Ontology, MinConfidence: m.Settings.MinAuditConfidence}
+	auditor := &Auditor{LLM: m.LLM, CV: m.CV, QA: m.QA, Ontology: m.Ontology, MinConfidence: m.Settings.MinAuditConfidence,
+		IgnoredGaps: m.Rules.IgnoredGaps}
 	failures := 0
 	for _, c := range finalists {
 		if res.Queued >= capacity {
@@ -241,6 +243,16 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// dropIgnoredGaps removes from the required skills those of
+// profile_rules.yaml ignored_gaps.
+func (m *Matcher) dropIgnoredGaps(req map[string]float64) {
+	for _, g := range m.Rules.IgnoredGaps {
+		if canon, ok := m.Ontology.Canonical(g); ok {
+			delete(req, canon)
+		}
+	}
 }
 
 // geoReviewAppliedPrefix starts the reason of a REVIEW_GEO verdict queued

@@ -152,6 +152,18 @@ func (fx *fixture) server(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		io.WriteString(w, strings.Replace(string(b), "</body>", hidden, 1))
 	})
+	mux.HandleFunc("/gh-captcha-after-submit", func(w http.ResponseWriter, r *http.Request) {
+		// Lever (29/11/2026): the hidden enclave iframe of the passive hCaptcha
+		// is the one shown as the challenge once the form is submitted.
+		b, _ := os.ReadFile(filepath.Join("testdata", "greenhouse.html"))
+		challenge := `<iframe id="hc" src="https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha-enclave.html#frame=enclave" ` +
+			`style="visibility:hidden" width="1024" height="768"></iframe><script>
+document.addEventListener('submit', (e) => { e.preventDefault(); e.stopImmediatePropagation();
+  document.getElementById('hc').style.visibility = 'visible'; }, true);
+</script></body>`
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, strings.Replace(string(b), "</body>", challenge, 1))
+	})
 	turnstile := func(token string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			b, _ := os.ReadFile(filepath.Join("testdata", "greenhouse.html"))
@@ -573,6 +585,17 @@ func TestPassiveCaptchaIsNotABarrier(t *testing.T) {
 	defer cancel()
 	if out := r.Apply(ctx, j); out.Status != job.StatusSubmitted {
 		t.Fatalf("an invisible hCaptcha must not skip the job: %+v", out)
+	}
+}
+
+func TestCaptchaShownAfterSubmitSkipsTheJob(t *testing.T) {
+	fx := &fixture{}
+	srv := fx.server(t)
+	r, _, j, _ := newRunner(t, srv, "/gh-captcha-after-submit")
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if out := r.Apply(ctx, j); out.Status != job.StatusSkippedCaptcha || !strings.Contains(out.Detail, "hCaptcha") {
+		t.Fatalf("an hCaptcha challenge shown after submit must skip the job: %+v", out)
 	}
 }
 

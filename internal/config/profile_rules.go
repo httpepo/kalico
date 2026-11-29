@@ -12,6 +12,9 @@ type ProfileRules struct {
 	StackRules     StackRules     `yaml:"stack_rules"`
 	SalaryFloor    SalaryFloor    `yaml:"salary_floor"`
 	GeoReview      GeoReview      `yaml:"geo_review"`
+	// IgnoredGaps are requirements the candidate does not care about: they
+	// never count as gaps in the coverage or for the auditor.
+	IgnoredGaps []string `yaml:"ignored_gaps"`
 }
 
 // GeoReview decides what happens to a strong match whose only doubt is the
