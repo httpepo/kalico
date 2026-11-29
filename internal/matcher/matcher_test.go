@@ -249,6 +249,57 @@ func TestPipeline(t *testing.T) {
 	}
 }
 
+// Pedro, 29/11/2026: a strong match whose only doubt is the location or the
+// work authorization is applied to when the posting is in English, hoping for
+// visa sponsorship.
+func TestGeoReviewInEnglishIsApplied(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	store.Now = func() time.Time { return now }
+	rules, err := config.LoadProfileRules(filepath.Join("..", "..", "config", "profile_rules.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules.GeoReview.ApplyLanguages = []string{"en"}
+	add := func(title, lang string) *job.Job {
+		j := &job.Job{Posting: job.Posting{Source: "greenhouse", ExternalID: title, Company: "Co " + title, Title: title,
+			Requirements: "- Swift, UIKit", Description: "Swift iOS app. - Swift, UIKit", PublishedAt: now.Add(-time.Hour),
+			ApplyURL: "https://boards.greenhouse.io/embed/job_app?for=co&token=" + strings.ReplaceAll(title, " ", "")},
+			Language: lang, Status: job.StatusNew}
+		if err := store.InsertJob(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	english := add("iOS Engineer Toronto", "en")
+	german := add("iOS Entwickler Berlin", "de")
+	geo := Verdict{Category: RevisaoManualGeo, Confidence: 0.9, EvidenceSkills: []string{"Swift"}}
+	fake := &fakeLLM{verdicts: map[string]Verdict{"iOS Engineer Toronto": geo, "iOS Entwickler Berlin": geo}}
+	resume := &fakeResume{}
+	eng, _ := config.LoadEngine(filepath.Join(t.TempDir(), "none.yaml"))
+	m := &Matcher{Store: store, CV: testCV(), Rules: rules, Settings: eng.Matching, Application: eng.Application,
+		LLM: fake, EmbedModel: "test", Resume: resume}
+	res, err := m.Run(ctx, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Queued != 1 || res.ReviewGeo != 1 {
+		t.Errorf("result = %+v", res)
+	}
+	if got, _ := store.GetJob(ctx, english.ID); got.Status != job.StatusQueued || got.ResumePath == "" ||
+		got.AuditCategory != RevisaoManualGeo || !strings.HasPrefix(got.Reason, geoReviewAppliedPrefix) {
+		t.Errorf("English geo review = %s %q", got.Status, got.Reason)
+	}
+	if got, _ := store.GetJob(ctx, german.ID); got.Status != job.StatusReviewGeo {
+		t.Errorf("German geo review = %s %q", got.Status, got.Reason)
+	}
+}
+
 // A job sent again (FAILED requeued, REJECTED reopened) is matched whatever
 // its age, and a reopened job still below the coverage is REJECTED again with
 // the new reason; the others still go stale.

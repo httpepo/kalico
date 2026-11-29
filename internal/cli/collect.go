@@ -66,11 +66,12 @@ func rateLimitAlert(s collector.SourceStats, src config.Sources) (subject, body 
 	var b strings.Builder
 	switch {
 	case s.Paused:
-		subject = fmt.Sprintf("%s paused until the next cycle (too many requests)", s.Source)
+		subject = fmt.Sprintf("%s paused for %d minutes (too many requests)", s.Source, src.RateLimitCooldownMinutes)
 		fmt.Fprintf(&b, "%s refused requests as too many (HTTP 429%s).\n\n", s.Source, firstRefusal(s))
-		fmt.Fprintf(&b, "Kalico stopped asking %s for the rest of this cycle and tries again in the next one", s.Source)
+		fmt.Fprintf(&b, "Kalico stopped asking %s and leaves it alone for %d minutes, even across restarts and forced runs",
+			s.Source, src.RateLimitCooldownMinutes)
 		if s.Deferred > 0 {
-			fmt.Fprintf(&b, ", starting with the %d boards it could not read", s.Deferred)
+			fmt.Fprintf(&b, ", then starts with the %d boards it could not read", s.Deferred)
 		}
 	default:
 		subject = fmt.Sprintf("%s is refusing requests (%d in the last cycle)", s.Source, s.RateLimited)
@@ -117,9 +118,9 @@ func requestInterval(perSecond float64) time.Duration {
 func errorText(s collector.SourceStats) string {
 	switch {
 	case s.Paused && s.Deferred > 0:
-		return fmt.Sprintf("paused until the next cycle (429), %d boards left for it", s.Deferred)
+		return fmt.Sprintf("paused after a 429, %d boards left for it", s.Deferred)
 	case s.Paused:
-		return "paused until the next cycle (429)"
+		return "paused after a 429"
 	case s.Err != nil:
 		return s.Err.Error()
 	case s.RateLimited > 0:

@@ -450,6 +450,66 @@ func TestGreenhouseReactForm(t *testing.T) {
 	}
 }
 
+// The iFood Greenhouse form asks its diversity questions in Portuguese, all
+// with "Não quero responder" (29/11/2026).
+func TestPortugueseDemographicQuestionsAreDeclined(t *testing.T) {
+	for _, label := range []string{"Qual é sua cor ou raça?", "Com qual gênero você se identifica?",
+		"Qual sua orientação sexual?", "Você é uma pessoa com deficiência?",
+		"Se você é uma pessoa com deficiência, por favor, nos informe qual é a sua deficiência:",
+		"Você está ciente de que respondendo esse formulário de diversidade, você aceita o Aviso de Diversidade – D&I?"} {
+		if got := Classify(Field{Label: label, Tag: "select", Options: []Option{{"a", "Sim"}}}); got != KindEEO {
+			t.Errorf("Classify(%q) = %s, want %s", label, got, KindEEO)
+		}
+	}
+	for _, label := range []string{"Você já trabalhou no desenvolvimento iOS utilizando o Swift?", "Onde você descobriu a vaga?",
+		"Quais são seus pronomes?"} {
+		if got := Classify(Field{Label: label, Tag: "select", Options: []Option{{"a", "Sim"}}}); got == KindEEO {
+			t.Errorf("Classify(%q) = %s", label, got)
+		}
+	}
+	opts := []Option{{"1", "Branco: Pessoas com fenótipo predominantemente europeu"}, {"2", "Pardo: Indivíduos com fenótipo mestiço"},
+		{"3", "Não quero responder"}}
+	if o, ok := ChooseOption(opts, "decline"); !ok || o.Value != "3" {
+		t.Errorf("ChooseOption(decline) = %+v %v", o, ok)
+	}
+}
+
+// Pedro, 29/11/2026: "where did you hear about us" takes the company's own
+// site, else "Other", else any option (it has no impact), never a referral.
+func TestHeardAboutPrefersTheCompanySite(t *testing.T) {
+	opts := func(texts ...string) []Option {
+		out := []Option{{"", "Select..."}}
+		for _, s := range texts {
+			out = append(out, Option{Value: s, Text: s})
+		}
+		return out
+	}
+	cases := []struct {
+		label string
+		opts  []Option
+		want  string
+	}{
+		{"Onde você descobriu a vaga?", opts("LinkedIn", "Indicação", "Site de carreiras", "Nenhuma das alternativas acima"), "Site de carreiras"},
+		{"How did you hear about us?", opts("LinkedIn", "Company Website", "Other"), "Company Website"},
+		{"How did you hear about this job?", opts("LinkedIn", "Employee Referral", "Other"), "Other"},
+		{"Where did you find this position?", opts("Employee Referral", "Glassdoor", "Indeed"), "Glassdoor"},
+	}
+	for _, c := range cases {
+		f := Field{ID: "src", Label: c.label, Tag: "select", Type: "select", Options: c.opts, Visible: true, Required: true}
+		if k := Classify(f); k != KindHeardAbout {
+			t.Errorf("Classify(%q) = %s", c.label, k)
+		}
+		p := &Profile{CV: &config.MasterCV{}, QA: &config.QAMemory{}}
+		answers, unknown, err := p.Plan(context.Background(), []Field{f})
+		if err != nil || len(unknown) > 0 || len(answers) != 1 {
+			t.Fatalf("%s: answers=%+v unknown=%+v err=%v", c.label, answers, unknown, err)
+		}
+		if o, _ := ChooseOption(f.Options, answers[0].Value); o.Text != c.want {
+			t.Errorf("%s: picked %q, want %q", c.label, o.Text, c.want)
+		}
+	}
+}
+
 func TestChooseOptionFallbacks(t *testing.T) {
 	opts := func(texts ...string) []Option {
 		out := make([]Option, len(texts))
