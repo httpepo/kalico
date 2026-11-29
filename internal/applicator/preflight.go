@@ -202,7 +202,7 @@ var successPhrases = []string{"thank you for applying", "thanks for applying", "
 	"recebemos sua candidatura", "candidatura enviada"}
 
 var codePhrases = []string{"security code", "verification code", "enter the code", "confirmation code", "code sent to your email",
-	"verify your email"}
+	"verify your email", "codigo de seguranca", "codigo de verificacao", "digite o codigo"}
 
 const invalidJS = `() => {
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };

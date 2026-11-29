@@ -210,9 +210,11 @@ func IsCodeMail(m Message) bool {
 	if OwnAlert(m) {
 		return false
 	}
-	s := strings.ToLower(m.From + " " + m.Subject + " " + textutil.Truncate(m.Text, 2000))
-	return (strings.Contains(s, "greenhouse") || strings.Contains(s, "security code") ||
-		strings.Contains(s, "verification code")) && strings.Contains(s, "code")
+	s := textutil.Normalize(m.From + " " + m.Subject + " " + textutil.Truncate(m.Text, 2000))
+	hasCode := strings.Contains(s, "code") || strings.Contains(s, "codigo")
+	return hasCode && (strings.Contains(s, "greenhouse") || strings.Contains(s, "security code") ||
+		strings.Contains(s, "verification code") || strings.Contains(s, "codigo de seguranca") ||
+		strings.Contains(s, "codigo de verificacao"))
 }
 
 // WaitForCode polls the mailbox every poll interval (5 s) for up to timeout
