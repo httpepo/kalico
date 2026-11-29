@@ -210,6 +210,19 @@ func (e *Engine) workplace(ctx context.Context, p *job.Posting, lang, text strin
 	return e.onsite(ctx, p, info, text)
 }
 
+// inOnsiteEntry reports a job located in the city of the entry (not a
+// homonymous city elsewhere), or anywhere in its country for a whole-country
+// entry.
+func inOnsiteEntry(city config.OnsiteCity, padded string, info geo.Info) bool {
+	if city.WholeCountry() {
+		return info.InCountry(city.Country)
+	}
+	if _, ok := textutil.ContainsAnyPhrase(padded, city.Names()); !ok {
+		return false
+	}
+	return city.Country == "" || len(info.Countries) == 0 || info.InCountry(city.Country)
+}
+
 // namesOnlyCountries reports that the locations name a country but no city
 // ("Brasil" next to an office label such as "IFOOD"): nothing says the job is
 // on-site, so the remote rules of that country decide.
@@ -230,13 +243,10 @@ func namesOnlyCountries(locs []string) bool {
 func (e *Engine) onsite(ctx context.Context, p *job.Posting, info geo.Info, text string) (string, string) {
 	padded := textutil.Padded(strings.Join(p.AllLocations(), " ; "))
 	for _, city := range e.Rules.WorkplaceRules.OnsiteOrHybrid.Allowed {
-		if _, ok := textutil.ContainsAnyPhrase(padded, city.Names()); !ok {
+		if !inOnsiteEntry(city, padded, info) {
 			continue
 		}
-		if city.Country != "" && len(info.Countries) > 0 && !info.InCountry(city.Country) {
-			continue // a homonymous city elsewhere
-		}
-		label := "onsite:" + city.City
+		label := "onsite:" + city.Label()
 		if term, ok := blocked(termText(p.Title+"\n"+text), city.BlockTerms); ok && !offersSponsorship(text) {
 			return "", fmt.Sprintf("%s: blocked term %q and the description offers no visa sponsorship", label, term)
 		}

@@ -62,6 +62,7 @@ const (
 
 // OnsiteCity is an accepted on-site/hybrid location.
 type OnsiteCity struct {
+	// City empty with Country set accepts any city of that country.
 	City                   string   `yaml:"city"`
 	Aliases                []string `yaml:"aliases"`
 	Country                string   `yaml:"country"`
@@ -74,6 +75,17 @@ type OnsiteCity struct {
 
 // Names returns the city and its aliases.
 func (c OnsiteCity) Names() []string { return append([]string{c.City}, c.Aliases...) }
+
+// WholeCountry reports an entry without a city: any city of Country.
+func (c OnsiteCity) WholeCountry() bool { return strings.TrimSpace(c.City) == "" }
+
+// Label names the entry in the region of an accepted job.
+func (c OnsiteCity) Label() string {
+	if c.WholeCountry() {
+		return c.Country
+	}
+	return c.City
+}
 
 // RemoteRules lists the regions/countries where remote jobs are accepted.
 type RemoteRules struct {
@@ -145,8 +157,8 @@ func (r *ProfileRules) validate() error {
 		f.loc = loc
 	}
 	for i, c := range r.WorkplaceRules.OnsiteOrHybrid.Allowed {
-		if strings.TrimSpace(c.City) == "" {
-			v.addf("onsite_or_hybrid.allowed[%d].city is empty", i)
+		if strings.TrimSpace(c.City) == "" && strings.TrimSpace(c.Country) == "" {
+			v.addf("onsite_or_hybrid.allowed[%d] needs a city or a country", i)
 		}
 		if c.RequireVisaSponsorship {
 			switch c.VisaCheckMode {
