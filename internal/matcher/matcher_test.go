@@ -300,6 +300,56 @@ func TestGeoReviewInEnglishIsApplied(t *testing.T) {
 	}
 }
 
+type promptRecorder struct {
+	fakeLLM
+	prompts []string
+}
+
+func (p *promptRecorder) TwoStep(ctx context.Context, system, prompt string, schema json.RawMessage, out any) (string, error) {
+	p.prompts = append(p.prompts, prompt)
+	return p.fakeLLM.TwoStep(ctx, system, prompt, schema, out)
+}
+
+// Pedro, 29/11/2026: requirements he does not care about (WebSockets, Sentry,
+// conversational UX…) never count as gaps, neither in the coverage nor for
+// the auditor, and never discard a job by themselves.
+func TestIgnoredGapsNeitherLowerTheCoverageNorReachTheAuditorAsGaps(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	store.Now = func() time.Time { return now }
+	rules, err := config.LoadProfileRules(filepath.Join("..", "..", "config", "profile_rules.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules.IgnoredGaps = []string{"WebSockets", "Sentry", "Conversational UX"}
+	j := &job.Job{Posting: job.Posting{Source: "greenhouse", ExternalID: "ws", Company: "Co", Title: "iOS Engineer",
+		Requirements: "- Swift, SwiftUI, WebSockets, Sentry", Description: "Swift iOS app. - Swift, SwiftUI, WebSockets, Sentry",
+		PublishedAt: now.Add(-time.Hour), ApplyURL: "https://boards.greenhouse.io/embed/job_app?for=co&token=1"},
+		Language: "en", Status: job.StatusNew}
+	if err := store.InsertJob(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	llm := &promptRecorder{fakeLLM: fakeLLM{verdicts: map[string]Verdict{
+		"iOS Engineer": {Category: AltaAderencia, Confidence: 0.95, EvidenceSkills: []string{"Swift"}}}}}
+	eng, _ := config.LoadEngine(filepath.Join(t.TempDir(), "none.yaml"))
+	m := &Matcher{Store: store, CV: testCV(), Rules: rules, Settings: eng.Matching, Application: eng.Application,
+		LLM: llm, EmbedModel: "test", Resume: &fakeResume{}}
+	if _, err := m.Run(ctx, 20); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := store.GetJob(ctx, j.ID); got.Status != job.StatusQueued {
+		t.Errorf("status = %s (%s)", got.Status, got.Reason)
+	}
+	if len(llm.prompts) != 1 || !strings.Contains(llm.prompts[0], "WebSockets, Sentry, Conversational UX") {
+		t.Errorf("the auditor was not told to ignore them: %q", llm.prompts)
+	}
+}
+
 // A job sent again (FAILED requeued, REJECTED reopened) is matched whatever
 // its age, and a reopened job still below the coverage is REJECTED again with
 // the new reason; the others still go stale.
