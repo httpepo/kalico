@@ -6,6 +6,12 @@ VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo de
 LDFLAGS   := -s -w -X $(MODULE)/internal/cli.version=$(VERSION)
 PLATFORMS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64
 
+# macOS keeps privacy permissions (App Management, ...) per code identity. The
+# Go linker signs ad hoc, so every build is a new app to macOS and loses them;
+# signing with a stable certificate and identifier keeps them across builds.
+SIGN_ID   ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $$2; exit}')
+SIGN_NAME := com.jobengine.job-engine
+
 # Pure-Go builds everywhere: single static binary, no Xcode/C toolchain needed.
 export CGO_ENABLED := 0
 
@@ -15,8 +21,10 @@ export CGO_ENABLED := 0
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build bin/job-engine for this machine
+build: ## Build bin/job-engine for this machine (signed when a certificate is available)
 	go build -trimpath -ldflags '$(LDFLAGS)' -o bin/$(BINARY) ./cmd/job-engine
+	@if [ -n "$(SIGN_ID)" ] && command -v codesign >/dev/null; then \
+		codesign --force --sign "$(SIGN_ID)" --identifier $(SIGN_NAME) bin/$(BINARY); fi
 
 build-all: ## Cross-compile for macOS (arm64, amd64) and Linux (amd64, arm64)
 	@for p in $(PLATFORMS); do \
