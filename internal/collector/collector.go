@@ -209,7 +209,7 @@ func (col *Collector) Run(ctx context.Context, opts Options) (Stats, error) {
 		if !selected(f.Name(), opts.Only) {
 			continue
 		}
-		due, why, err := col.feedDue(ctx, f.Name(), len(opts.Only) > 0)
+		due, why, err := col.sourceDue(ctx, f.Name(), len(opts.Only) > 0)
 		if err != nil {
 			return stats, err
 		}
@@ -222,6 +222,14 @@ func (col *Collector) Run(ctx context.Context, opts Options) (Stats, error) {
 	}
 	for _, f := range col.boardFetchers() {
 		if !selected(f.Name(), opts.Only) {
+			continue
+		}
+		due, why, err := col.sourceDue(ctx, f.Name(), len(opts.Only) > 0)
+		if err != nil {
+			return stats, err
+		}
+		if !due {
+			col.Log.Info("source not due", "source", f.Name(), "why", why)
 			continue
 		}
 		boards, err := col.boardsToPoll(ctx, f.Name())
@@ -292,7 +300,7 @@ func (col *Collector) Run(ctx context.Context, opts Options) (Stats, error) {
 			st.Boards++
 		}
 		paused, refused := errors.Is(b.err, ErrHostPaused), errors.Is(b.err, ErrRateLimited)
-		if paused {
+		if paused || refused {
 			st.Paused = true
 		}
 		if b.err != nil && (refused || !paused) && !errors.Is(b.err, ErrEmptyBoard) && !errors.Is(b.err, ErrNotFound) {
@@ -387,10 +395,13 @@ func (col *Collector) Run(ctx context.Context, opts Options) (Stats, error) {
 	return stats, nil
 }
 
+// pausedRunPrefix starts the error of a run whose host answered 429.
+const pausedRunPrefix = "paused until the next run (429)"
+
 // pausedRunError is the error recorded for the run of a source whose host was
 // left alone until the next run.
 func pausedRunError(deferred int, errs error) error {
-	msg := fmt.Sprintf("paused until the next run (429), %d boards deferred", deferred)
+	msg := fmt.Sprintf("%s, %d boards deferred", pausedRunPrefix, deferred)
 	if errs != nil {
 		msg += "; " + errs.Error()
 	}
@@ -487,11 +498,14 @@ func (col *Collector) store(ctx context.Context, p *job.Posting) (*job.Job, bool
 	return j, true, col.Store.InsertJob(ctx, j)
 }
 
-func (col *Collector) feedDue(ctx context.Context, name string, forced bool) (bool, string, error) {
-	s, _ := col.Settings.Board(name)
+// sourceDue reports whether a source may run now: never within the 429
+// cooldown, even when forced, and otherwise once its minimum interval since
+// the last run has passed.
+func (col *Collector) sourceDue(ctx context.Context, name string, forced bool) (bool, string, error) {
 	now := col.Store.Now()
 	if name == "remotive" {
 		// Hard ceiling of 4 API calls per day: every run makes one call per query.
+		s, _ := col.Settings.Board(name)
 		n, err := col.Store.SourceRunsSince(ctx, name, now.Add(-24*time.Hour))
 		if err != nil {
 			return false, "", err
@@ -500,6 +514,13 @@ func (col *Collector) feedDue(ctx context.Context, name string, forced bool) (bo
 			return false, "Remotive allows at most 4 calls per day", nil
 		}
 	}
+	refused, ok, err := col.Store.LastSourceRunFailedWith(ctx, name, pausedRunPrefix)
+	if err != nil {
+		return false, "", err
+	}
+	if until := refused.Add(time.Duration(col.Settings.RateLimitCooldownMinutes) * time.Minute); ok && now.Before(until) {
+		return false, "rate limited (429): left alone until " + until.Format(time.Kitchen), nil
+	}
 	if forced {
 		return true, "", nil
 	}
@@ -507,11 +528,19 @@ func (col *Collector) feedDue(ctx context.Context, name string, forced bool) (bo
 	if err != nil || !ok {
 		return err == nil, "", err
 	}
-	next := last.Add(time.Duration(s.MinIntervalMinutes) * time.Minute)
+	next := last.Add(time.Duration(col.minInterval(name)) * time.Minute)
 	if now.Before(next) {
 		return false, "next run after " + next.Format(time.Kitchen), nil
 	}
 	return true, "", nil
+}
+
+func (col *Collector) minInterval(name string) int {
+	if a, ok := col.Settings.ATS(name); ok {
+		return a.MinIntervalMinutes
+	}
+	b, _ := col.Settings.Board(name)
+	return b.MinIntervalMinutes
 }
 
 const discoveryKey = "discovery:last"
