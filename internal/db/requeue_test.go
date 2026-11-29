@@ -144,7 +144,7 @@ func TestReopenRejectedOnlyMovesRejectedJobs(t *testing.T) {
 	}
 	rejected := add("rejected", job.StatusRejected)
 	for want := 1; want <= 2; want++ {
-		n, err := s.ReopenRejected(ctx, rejected.ID, "reevaluated: why rejected")
+		n, err := s.ReopenRejected(ctx, rejected.ID, Reopening{Reason: "reevaluated: why rejected"})
 		if err != nil || n != want {
 			t.Fatalf("reopen %d = %d, %v", want, n, err)
 		}
@@ -160,11 +160,11 @@ func TestReopenRejectedOnlyMovesRejectedJobs(t *testing.T) {
 			}
 		}
 	}
-	if _, err := s.ReopenRejected(ctx, rejected.ID, "again"); !errors.Is(err, ErrStatusChanged) {
+	if _, err := s.ReopenRejected(ctx, rejected.ID, Reopening{Reason: "again"}); !errors.Is(err, ErrStatusChanged) {
 		t.Errorf("reopening a NEW job = %v, want ErrStatusChanged", err)
 	}
 	for _, j := range []*job.Job{add("failed", job.StatusFailed), add("queued", job.StatusQueued)} {
-		if _, err := s.ReopenRejected(ctx, j.ID, "x"); !errors.Is(err, ErrStatusChanged) {
+		if _, err := s.ReopenRejected(ctx, j.ID, Reopening{Reason: "x"}); !errors.Is(err, ErrStatusChanged) {
 			t.Errorf("%s: ReopenRejected = %v, want ErrStatusChanged", j.Status, err)
 		}
 		if got, _ := s.GetJob(ctx, j.ID); got.Status != j.Status || got.Reason != j.Reason || got.Reopens != 0 ||

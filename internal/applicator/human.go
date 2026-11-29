@@ -39,7 +39,14 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// Type focuses el, clears it and types text key by key.
+// typeAttempts bounds how often a field is cleared and typed again when the
+// page changed its value meanwhile (Lever fills the e-mail from the resume
+// while it is being typed). Masked inputs that reformat the value keep the
+// last attempt.
+const typeAttempts = 2
+
+// Type focuses el, clears it and types text key by key, then types it again
+// if the field does not hold text.
 func (h Human) Type(ctx context.Context, page *rod.Page, el *rod.Element, text string) error {
 	if err := el.ScrollIntoView(); err != nil {
 		return err
@@ -49,7 +56,19 @@ func (h Human) Type(ctx context.Context, page *rod.Page, el *rod.Element, text s
 			return err
 		}
 	}
-	if _, err := el.Eval(`() => { if ('value' in this) { this.value = ''; this.dispatchEvent(new Event('input', {bubbles: true})); } }`); err != nil {
+	for range typeAttempts {
+		if err := h.clearAndType(ctx, page, el, text); err != nil {
+			return err
+		}
+		if v, err := el.Property("value"); err != nil || v.Nil() || v.Str() == text {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (h Human) clearAndType(ctx context.Context, page *rod.Page, el *rod.Element, text string) error {
+	if _, err := el.Eval(`() => { this.focus(); if ('value' in this) { this.value = ''; this.dispatchEvent(new Event('input', {bubbles: true})); } }`); err != nil {
 		return err
 	}
 	for _, r := range text {
