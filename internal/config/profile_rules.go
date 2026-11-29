@@ -11,6 +11,15 @@ type ProfileRules struct {
 	WorkplaceRules WorkplaceRules `yaml:"workplace_rules"`
 	StackRules     StackRules     `yaml:"stack_rules"`
 	SalaryFloor    SalaryFloor    `yaml:"salary_floor"`
+	GeoReview      GeoReview      `yaml:"geo_review"`
+}
+
+// GeoReview decides what happens to a strong match whose only doubt is the
+// location or the work authorization (auditor REVISAO_MANUAL_GEO).
+type GeoReview struct {
+	// ApplyLanguages lists the posting languages applied to anyway, hoping
+	// for visa sponsorship; any other language waits for a person.
+	ApplyLanguages []string `yaml:"apply_languages"`
 }
 
 // SalaryFloor is the minimum annual salary per currency (ISO 4217 code),
@@ -62,6 +71,7 @@ const (
 
 // OnsiteCity is an accepted on-site/hybrid location.
 type OnsiteCity struct {
+	// City empty with Country set accepts any city of that country.
 	City                   string   `yaml:"city"`
 	Aliases                []string `yaml:"aliases"`
 	Country                string   `yaml:"country"`
@@ -74,6 +84,17 @@ type OnsiteCity struct {
 
 // Names returns the city and its aliases.
 func (c OnsiteCity) Names() []string { return append([]string{c.City}, c.Aliases...) }
+
+// WholeCountry reports an entry without a city: any city of Country.
+func (c OnsiteCity) WholeCountry() bool { return strings.TrimSpace(c.City) == "" }
+
+// Label names the entry in the region of an accepted job.
+func (c OnsiteCity) Label() string {
+	if c.WholeCountry() {
+		return c.Country
+	}
+	return c.City
+}
 
 // RemoteRules lists the regions/countries where remote jobs are accepted.
 type RemoteRules struct {
@@ -145,8 +166,8 @@ func (r *ProfileRules) validate() error {
 		f.loc = loc
 	}
 	for i, c := range r.WorkplaceRules.OnsiteOrHybrid.Allowed {
-		if strings.TrimSpace(c.City) == "" {
-			v.addf("onsite_or_hybrid.allowed[%d].city is empty", i)
+		if strings.TrimSpace(c.City) == "" && strings.TrimSpace(c.Country) == "" {
+			v.addf("onsite_or_hybrid.allowed[%d] needs a city or a country", i)
 		}
 		if c.RequireVisaSponsorship {
 			switch c.VisaCheckMode {

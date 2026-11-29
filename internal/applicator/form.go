@@ -665,7 +665,8 @@ func fuzzyOption(opts []Option, a string) (Option, bool) {
 }
 
 var declinePhrases = []string{"decline", "prefer not", "don t wish", "do not wish", "not wish to", "rather not",
-	"choose not", "not to answer", "not to disclose", "not specified", "prefiro nao"}
+	"choose not", "not to answer", "not to disclose", "not specified", "prefiro nao", "nao quero responder",
+	"nao desejo", "nao informar", "nao declarar"}
 
 func firstWord(s string) string {
 	f := strings.Fields(textutil.Normalize(s))

@@ -2,6 +2,7 @@ package rules
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -154,6 +155,43 @@ func TestUnknownWorkplaceNamingOnlyACountryIsJudgedAsRemote(t *testing.T) {
 	city.Company = "iFood"
 	if d := e.Evaluate(ctx, city, now); d.Accept || !strings.Contains(d.Reason, "not an allowed city") {
 		t.Errorf("a city keeps the on-site rules: %+v", d)
+	}
+}
+
+// Pedro, 29/11/2026: any city of the United States is accepted on-site.
+func TestOnsiteCountryWithoutCityAcceptsAnyCity(t *testing.T) {
+	ctx := context.Background()
+	e, now := engine(t, "en")
+	e.Rules.WorkplaceRules.OnsiteOrHybrid.Allowed = append(e.Rules.WorkplaceRules.OnsiteOrHybrid.Allowed,
+		config.OnsiteCity{Country: "United States", BlockTerms: []string{"Security Clearance"}})
+	seattle := posting("iOS Engineer", "Seattle, WA", job.OnSite, now.Add(-time.Hour))
+	if d := e.Evaluate(ctx, seattle, now); !d.Accept || d.Region != "onsite:United States" {
+		t.Errorf("Seattle: %+v", d)
+	}
+	cleared := posting("iOS Engineer", "Austin, TX", job.OnSite, now.Add(-time.Hour))
+	cleared.Description += " Active Security Clearance required."
+	if d := e.Evaluate(ctx, cleared, now); d.Accept || !strings.Contains(d.Reason, "Security Clearance") {
+		t.Errorf("block terms still apply: %+v", d)
+	}
+	toronto := posting("iOS Engineer", "Toronto, Ontario, Canada", job.OnSite, now.Add(-time.Hour))
+	if d := e.Evaluate(ctx, toronto, now); d.Accept {
+		t.Errorf("another country passed: %+v", d)
+	}
+}
+
+func TestOnsiteEntryNeedsCityOrCountry(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profile_rules.yaml")
+	src, err := os.ReadFile(filepath.Join("..", "..", "config", "profile_rules.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(string(src), "    allowed:\n", "    allowed:\n      - require_visa_sponsorship: false\n", 1)
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadProfileRules(path); err == nil || !strings.Contains(err.Error(), "city or a country") {
+		t.Errorf("an entry without city and country loaded: %v", err)
 	}
 }
 

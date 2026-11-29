@@ -36,6 +36,7 @@ const (
 	KindEEO           Kind = "eeo"
 	KindConsent       Kind = "consent"
 	KindSchool        Kind = "school"
+	KindHeardAbout    Kind = "heard_about"
 )
 
 const greenhouseSchoolIDPrefix = "school--"
@@ -51,7 +52,8 @@ func Classify(f Field) Kind {
 	case f.Type == "file":
 		return KindResume
 	case has("gender", "race", "ethnicity", "hispanic", "latino", "latinx", "veteran", "disability", "disabled",
-		"sexual orientation", "transgender", "lgbtq", "eeo", "demographic"):
+		"sexual orientation", "transgender", "lgbtq", "eeo", "demographic",
+		"raca", "etnia", "genero", "orientacao sexual", "deficiencia", "pcd", "diversidade"):
 		return KindEEO
 	case f.Type == "checkbox" && has("privacy", "consent", "agree", "terms", "gdpr", "data processing", "acknowledge",
 		"accept", "certify", "confirm that"):
@@ -60,6 +62,9 @@ func Classify(f Field) Kind {
 		return KindCoverText
 	case strings.HasPrefix(f.ElemID, greenhouseSchoolIDPrefix):
 		return KindSchool
+	case has("hear about", "heard about", "how did you find", "where did you find", "find out about", "learn about this",
+		"learn about us", "descobriu", "como soube", "como voce soube", "onde soube", "como conheceu", "onde conheceu"):
+		return KindHeardAbout
 	case has("school", "university", "college", "institution", "degree", "reference", "referral", "referrer",
 		"recruiter", "manager", "emergency", "spouse"):
 		return KindUnknown // someone else's name/contact: never the candidate's
@@ -249,6 +254,13 @@ func (p *Profile) Plan(ctx context.Context, fields []Field) (answers []Answer, u
 					continue
 				}
 			}
+		case KindHeardAbout:
+			if hasChoices(f) && add(heardAboutChoice(f.Options), "heard_about") {
+				continue
+			}
+			if v, ok := p.QA.Lookup(question); ok && add(v, "qa") {
+				continue
+			}
 		case KindUnknown:
 			if v, ok := p.QA.Lookup(question); ok && add(v, "qa") {
 				continue
@@ -275,6 +287,40 @@ func (p *Profile) Plan(ctx context.Context, fields []Field) (answers []Answer, u
 		}
 	}
 	return answers, unknown, nil
+}
+
+// Pedro, 29/11/2026: the company's own site, else "Other", else any option
+// but a referral, which asks for the referrer's name.
+var (
+	companySitePhrases = []string{"company website", "company site", "company careers", "careers page", "career page",
+		"careers site", "career site", "careers website", "website", "site de carreiras", "site da empresa",
+		"pagina de carreiras", "portal de carreiras"}
+	otherPhrases    = []string{"other", "others", "outro", "outra", "outros"}
+	referralPhrases = []string{"referral", "referred", "referrer", "indicacao", "indicado"}
+)
+
+// heardAboutChoice picks the answer to "where did you hear about us" among
+// the options of the field ("" when it has none).
+func heardAboutChoice(opts []Option) string {
+	var usable []string
+	for _, o := range opts {
+		if t := textutil.Normalize(o.Text); t != "" && !strings.HasPrefix(t, "select") && t != "please select" && t != "choose" {
+			usable = append(usable, o.Text)
+		}
+	}
+	for _, phrases := range [][]string{companySitePhrases, otherPhrases} {
+		for _, o := range usable {
+			if _, ok := textutil.ContainsAnyPhrase(textutil.Padded(o), phrases); ok {
+				return o
+			}
+		}
+	}
+	for _, o := range usable {
+		if _, ok := textutil.ContainsAnyPhrase(textutil.Padded(o), referralPhrases); !ok {
+			return o
+		}
+	}
+	return ""
 }
 
 func requiredUploadSkip(f Field) Check {
