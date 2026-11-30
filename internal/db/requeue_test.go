@@ -45,8 +45,9 @@ func TestMigrationAddsRequeuesToExistingJobs(t *testing.T) {
 	}
 }
 
-// Requeue only takes FAILED jobs: QUEUED and SUBMITTED ones stay as they were.
-func TestRequeueOnlyMovesFailedJobs(t *testing.T) {
+// Requeue only takes a job in the status it is given: QUEUED and SUBMITTED ones
+// stay as they were.
+func TestRequeueOnlyMovesJobsInTheGivenStatus(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newStore(t)
 	add := func(id string, st job.Status) *job.Job {
@@ -59,7 +60,7 @@ func TestRequeueOnlyMovesFailedJobs(t *testing.T) {
 	}
 	failed := add("failed", job.StatusFailed)
 	for want := 1; want <= 2; want++ {
-		n, err := s.Requeue(ctx, failed.ID, "data/resumes/rebuilt.pdf", "requeued after: why failed")
+		n, err := s.Requeue(ctx, failed.ID, Requeueing{From: job.StatusFailed, ResumePath: "data/resumes/rebuilt.pdf", Reason: "requeued after: why failed"})
 		if err != nil || n != want {
 			t.Fatalf("requeue %d = %d, %v", want, n, err)
 		}
@@ -72,8 +73,18 @@ func TestRequeueOnlyMovesFailedJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	held := add("held", job.StatusGapPartial)
+	if _, err := s.Requeue(ctx, held.ID, Requeueing{From: job.StatusFailed, ResumePath: "data/resumes/rebuilt.pdf", Reason: "x"}); !errors.Is(err, ErrStatusChanged) {
+		t.Errorf("GAP_PARTIAL given as FAILED: Requeue = %v, want ErrStatusChanged", err)
+	}
+	if n, err := s.Requeue(ctx, held.ID, Requeueing{From: job.StatusGapPartial, ResumePath: "data/resumes/held.pdf", Reason: "requeued after: why held"}); err != nil || n != 1 {
+		t.Errorf("GAP_PARTIAL: Requeue = %d, %v", n, err)
+	}
+	if got, _ := s.GetJob(ctx, held.ID); got.Status != job.StatusQueued || got.ResumePath != "data/resumes/held.pdf" {
+		t.Errorf("GAP_PARTIAL after requeue: %s resume=%s", got.Status, got.ResumePath)
+	}
 	for _, j := range []*job.Job{add("queued", job.StatusQueued), add("submitted", job.StatusSubmitted)} {
-		if _, err := s.Requeue(ctx, j.ID, "data/resumes/rebuilt.pdf", "x"); !errors.Is(err, ErrStatusChanged) {
+		if _, err := s.Requeue(ctx, j.ID, Requeueing{From: job.StatusFailed, ResumePath: "data/resumes/rebuilt.pdf", Reason: "x"}); !errors.Is(err, ErrStatusChanged) {
 			t.Errorf("%s: Requeue = %v, want ErrStatusChanged", j.Status, err)
 		}
 		if err := s.SetStatusFrom(ctx, j.ID, job.StatusFailed, job.StatusSkippedRules, "x"); !errors.Is(err, ErrStatusChanged) {

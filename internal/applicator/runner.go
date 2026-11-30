@@ -134,7 +134,7 @@ func (r *Runner) Apply(ctx context.Context, j *job.Job) Outcome {
 		}
 	}
 	if ch.Name == job.ATSGreenhouse && !ch.Ref.EU { // the public API only serves US-hosted boards
-		if c := r.greenhousePrecheck(ctx, ch.Ref); !c.OK() {
+		if c := r.greenhousePrecheck(ctx, ch.Ref, r.QA.For(j.Company)); !c.OK() {
 			return finish(c.Status, c.Reason)
 		}
 	}
@@ -228,8 +228,8 @@ func (r *Runner) alert(ctx context.Context, key, msg string) {
 
 // greenhousePrecheck reads the job's questions from the public API before
 // opening a browser: a missing job is closed, and too many required
-// free-text questions outside qa_memory.yaml mean SKIPPED_TEXTAREAS.
-func (r *Runner) greenhousePrecheck(ctx context.Context, ref job.ATSRef) Check {
+// free-text questions qa does not answer mean SKIPPED_TEXTAREAS.
+func (r *Runner) greenhousePrecheck(ctx context.Context, ref job.ATSRef, qa *config.QAMemory) Check {
 	base := strings.TrimSuffix(orDefault(r.GreenhouseAPI, "https://boards-api.greenhouse.io"), "/")
 	u := fmt.Sprintf("%s/v1/boards/%s/jobs/%s?questions=true", base, url.PathEscape(ref.Slug), url.PathEscape(ref.JobID))
 	client := r.HTTP
@@ -269,7 +269,7 @@ func (r *Runner) greenhousePrecheck(ctx context.Context, ref job.ATSRef) Check {
 		}
 		for _, f := range q.Fields {
 			if f.Type == "textarea" && f.Name != "resume_text" {
-				if _, ok := r.QA.Lookup(q.Label); !ok {
+				if _, ok := qa.Lookup(q.Label); !ok {
 					n++
 				}
 				break
@@ -524,7 +524,7 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job, notes
 	}
 	salary := salaryContext{floor: r.SalaryFloor, job: j}
 	letter := sync.OnceValue(func() string { return r.Writer.Write(ctx, j).Body })
-	profile := &Profile{CV: r.CV, QA: r.QA, ResumePath: resume,
+	profile := &Profile{CV: r.CV, QA: r.QA.For(j.Company), ResumePath: resume,
 		CoverLetter:     func(context.Context) (string, error) { return letter(), nil },
 		CoverLetterFile: func(ctx context.Context) (string, error) { return r.coverLetterFile(ctx, j, letter()) },
 		ResumeDOCX:      func(ctx context.Context) (string, error) { return r.wordResume(ctx, resume) },

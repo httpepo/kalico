@@ -124,11 +124,11 @@ func TestReopenedJobTakesTheNewLanguageAndRegion(t *testing.T) {
 	}
 }
 
-func TestRequeueTakesOnlyFailedAndRejectedJobs(t *testing.T) {
+func TestRequeueRefusesJobsInOtherStatuses(t *testing.T) {
 	ctx := context.Background()
 	q, store, b := newRequeuer(t)
 	j := failedJob(t, q, "Senior iOS Engineer", "browser: chrome not found")
-	for _, st := range []job.Status{job.StatusQueued, job.StatusSubmitted, job.StatusSkippedRules} {
+	for _, st := range []job.Status{job.StatusQueued, job.StatusSubmitted, job.StatusSkippedRules, job.StatusSkippedCaptcha} {
 		if err := store.SetStatus(ctx, j.ID, st, "as it was"); err != nil {
 			t.Fatal(err)
 		}
@@ -151,11 +151,12 @@ func TestRequeueSkipsJobsTheRulesNowRefuse(t *testing.T) {
 	q, store, b := newRequeuer(t)
 	android := failedJob(t, q, "Senior Android Engineer - AI Product", "resume: open Qonto.pdf: no such file or directory")
 	flutter := failedJob(t, q, "Senior Mobile Engineer (Flutter)", "no application form found on the page")
-	got := q.RequeueIDs(ctx, []int64{android.ID, flutter.ID})
+	reviewed := heldJob(t, q, "Senior Android Engineer, Payments", job.StatusGapPartial)
+	got := q.RequeueIDs(ctx, []int64{android.ID, flutter.ID, reviewed.ID})
 	for i, c := range []struct {
 		j    *job.Job
 		want string
-	}{{android, "title"}, {flutter, "negative gate"}} {
+	}{{android, "title"}, {flutter, "negative gate"}, {reviewed, "title"}} {
 		after := stored(t, store, c.j.ID)
 		if got[i].Err != nil || got[i].Status != job.StatusSkippedRules || after.Status != job.StatusSkippedRules ||
 			!strings.Contains(after.Reason, c.want) || after.Requeues != 0 {
@@ -165,6 +166,56 @@ func TestRequeueSkipsJobsTheRulesNowRefuse(t *testing.T) {
 	}
 	if len(b.built) != 0 {
 		t.Errorf("resumes built for refused jobs: %v", b.built)
+	}
+}
+
+func heldJob(t *testing.T, q *Requeuer, title string, st job.Status) *job.Job {
+	t.Helper()
+	j := failedJob(t, q, title, "")
+	j.Status, j.Reason = st, "held: "+string(st)
+	if err := q.Store.SetStatus(context.Background(), j.ID, j.Status, j.Reason); err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+func TestRequeueSendsJobsHeldForReviewOrAnswers(t *testing.T) {
+	ctx := context.Background()
+	q, store, b := newRequeuer(t)
+	var held []*job.Job
+	var ids []int64
+	for _, st := range []job.Status{job.StatusGapPartial, job.StatusReviewGeo, job.StatusSkippedTextareas, job.StatusSkippedLowConfidence} {
+		j := heldJob(t, q, "iOS Engineer "+strings.ToLower(string(st)), st)
+		held, ids = append(held, j), append(ids, j.ID)
+	}
+	if _, err := store.SQL().Exec(`UPDATE jobs SET resume_path = '' WHERE id = ?`, held[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	got := q.RequeueIDs(ctx, ids)
+	for i, j := range held {
+		after := stored(t, store, j.ID)
+		if got[i].Err != nil || got[i].Status != job.StatusQueued || after.Status != job.StatusQueued || after.Requeues != 1 ||
+			!strings.Contains(after.Reason, j.Reason) {
+			t.Errorf("%s: requeue = %+v; job is %s %q, requeues %d", j.Status, got[i], after.Status, after.Reason, after.Requeues)
+		}
+		if c := checkResumeFile(after.ResumePath, q.ResumesDir); !c.OK() {
+			t.Errorf("%s: queued with an unusable resume: %+v", j.Status, c)
+		}
+	}
+	if fmt.Sprint(b.built) != fmt.Sprint([]int64{held[0].ID}) {
+		t.Errorf("resumes built for %v, want the job held for review only", b.built)
+	}
+}
+
+func TestRequeueFailedLeavesHeldJobsAlone(t *testing.T) {
+	ctx := context.Background()
+	q, store, _ := newRequeuer(t)
+	reviewed := heldJob(t, q, "Senior iOS Engineer", job.StatusGapPartial)
+	if got, err := q.RequeueFailed(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("RequeueFailed = %+v, %v", got, err)
+	}
+	if after := stored(t, store, reviewed.ID); after.Status != job.StatusGapPartial {
+		t.Errorf("job is %s, want it left %s", after.Status, job.StatusGapPartial)
 	}
 }
 
@@ -694,7 +745,7 @@ func requeued(t *testing.T, store *db.Store, j *job.Job) *job.Job {
 	if err := store.SetStatus(ctx, j.ID, job.StatusFailed, "browser: chrome crashed"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Requeue(ctx, j.ID, j.ResumePath, "requeued after: browser: chrome crashed"); err != nil {
+	if _, err := store.Requeue(ctx, j.ID, db.Requeueing{From: job.StatusFailed, ResumePath: j.ResumePath, Reason: "requeued after: browser: chrome crashed"}); err != nil {
 		t.Fatal(err)
 	}
 	return stored(t, store, j.ID)

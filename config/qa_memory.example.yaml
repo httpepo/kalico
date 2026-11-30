@@ -8,6 +8,10 @@
 # questions go to the local LLM and are only submitted with confidence >= 0.80;
 # otherwise the application is skipped (SKIPPED_LOW_CONFIDENCE).
 #
+# An entry with `companies: ["Acme"]` answers only on the jobs of those
+# companies (matched like the patterns): use it for answers written for one
+# company, such as "Why are you interested in this position?".
+#
 # Name, e-mail, phone, links, location, current company/title and resume are
 # filled from master_cv.yaml; EEO/demographic questions are always declined.
 

@@ -96,13 +96,14 @@ func (fa *FallbackAnswerer) Answer(ctx context.Context, jobTitle, company string
 		return nil, fmt.Errorf("no model available for unknown fields")
 	}
 	payload, _ := json.MarshalIndent(fields, "", "  ")
+	saved := fa.QA.For(company)
 	var qa strings.Builder
-	if fa.QA != nil {
-		for _, a := range fa.QA.Answers {
+	if saved != nil {
+		for _, a := range saved.Answers {
 			fmt.Fprintf(&qa, "- %s: %s\n", strings.Join(a.Patterns, " / "), a.Answer)
 		}
 	}
-	prompt := "CANDIDATE PROFILE:\n" + matcher.ProfileText(fa.CV, fa.QA) + "\nSAVED ANSWERS:\n" + qa.String() +
+	prompt := "CANDIDATE PROFILE:\n" + matcher.ProfileText(fa.CV, saved) + "\nSAVED ANSWERS:\n" + qa.String() +
 		"\nJOB: " + jobTitle + " at " + company + "\n\nFORM FIELDS (JSON):\n" + string(payload) + `
 
 For each field, reason about the value the candidate should enter, using only the profile and saved answers.

@@ -15,12 +15,16 @@ func newRequeueCmd(g *globals) *cobra.Command {
 	var failed bool
 	cmd := &cobra.Command{
 		Use:   "requeue <job id>... | --failed",
-		Short: "Send FAILED jobs to the queue again, or REJECTED jobs back to matching",
+		Short: "Send FAILED, reviewed or answered jobs to the queue again, or REJECTED jobs back to matching",
 		Long: fmt.Sprintf(`Puts FAILED jobs back in the queue (QUEUED) once the cause is fixed. Each job
 is checked again against the current profile_rules.yaml and negative gate — all
 but the age, since a fix may take days — and turns SKIPPED_RULES when they
 refuse it. A missing or unusable resume is compiled again. The daemon then
 applies with the usual pace, daily cap, circuit breaker and pre-flight checks.
+
+Requeued by id, the jobs held for you go back the same way: GAP_PARTIAL and
+REVIEW_GEO once you reviewed them, SKIPPED_TEXTAREAS and SKIPPED_LOW_CONFIDENCE
+once the answers they lacked are in qa_memory.yaml.
 
 A REJECTED job goes back to matching (NEW) instead, whoever rejected it: after
 the profile rules (age apart again), the next match runs the negative gate, the

@@ -187,13 +187,20 @@ func (s *Store) SetStatusFrom(ctx context.Context, id int64, from, to job.Status
 	return nil
 }
 
-// Requeue puts a job that is still FAILED back in the queue with the resume
+// Requeueing is the status a job leaves for the queue, the resume to send and
+// why it goes back.
+type Requeueing struct {
+	From               job.Status
+	ResumePath, Reason string
+}
+
+// Requeue puts a job that is still in r.From back in the queue with the resume
 // to send, and returns how many times it was requeued.
-func (s *Store) Requeue(ctx context.Context, id int64, resumePath, reason string) (int, error) {
+func (s *Store) Requeue(ctx context.Context, id int64, r Requeueing) (int, error) {
 	var requeues int
 	err := s.db.QueryRowContext(ctx, `UPDATE jobs SET status = ?, reason = ?, resume_path = ?, requeues = requeues + 1,
-		updated_at = ? WHERE id = ? AND status = ? RETURNING requeues`, string(job.StatusQueued), reason, resumePath,
-		s.Now().Unix(), id, string(job.StatusFailed)).Scan(&requeues)
+		updated_at = ? WHERE id = ? AND status = ? RETURNING requeues`, string(job.StatusQueued), r.Reason, r.ResumePath,
+		s.Now().Unix(), id, string(r.From)).Scan(&requeues)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrStatusChanged
 	}

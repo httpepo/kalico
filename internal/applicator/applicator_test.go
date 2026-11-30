@@ -858,14 +858,85 @@ func TestGreenhouseTextareaLimitBeforeBrowser(t *testing.T) {
 	}))
 	defer api.Close()
 	eng, _ := config.LoadEngine(filepath.Join(t.TempDir(), "none.yaml"))
-	r := &Runner{QA: testQA(), App: eng.Application, GreenhouseAPI: api.URL}
+	r := &Runner{App: eng.Application, GreenhouseAPI: api.URL}
 	ref := job.ATSRef{ATS: job.ATSGreenhouse, Slug: "acme", JobID: "9"}
-	if c := r.greenhousePrecheck(context.Background(), ref); c.Status != job.StatusSkippedTextareas {
+	if c := r.greenhousePrecheck(context.Background(), ref, testQA()); c.Status != job.StatusSkippedTextareas {
 		t.Errorf("3 required free-text questions: got %+v, want SKIPPED_TEXTAREAS", c)
 	}
-	r.QA = &config.QAMemory{Answers: []config.QAEntry{{Patterns: []string{"why us"}, Answer: "Your iOS craft."}}}
-	if c := r.greenhousePrecheck(context.Background(), ref); !c.OK() {
+	qa := &config.QAMemory{Answers: []config.QAEntry{{Patterns: []string{"why us"}, Answer: "Your iOS craft."}}}
+	if c := r.greenhousePrecheck(context.Background(), ref, qa); !c.OK() {
 		t.Errorf("one answered by qa_memory leaves 2 (the limit): got %+v", c)
+	}
+}
+
+func TestApplyUsesTheAnswersSavedForTheJobsCompany(t *testing.T) {
+	for _, c := range []struct{ company, sponsorship string }{{"Acme", "1"}, {"Globex", "0"}} {
+		fx := &fixture{withCode: true}
+		srv := fx.server(t)
+		r, _, j, _ := newRunner(t, srv, "/gh")
+		r.QA = &config.QAMemory{Answers: append(testQA().Answers,
+			config.QAEntry{Patterns: []string{"require visa sponsorship"}, Companies: []string{c.company}, Answer: "Yes"})}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		out := r.Apply(ctx, j)
+		cancel()
+		fx.mu.Lock()
+		got := fx.form["sponsorship"]
+		fx.mu.Unlock()
+		if out.Status != job.StatusSubmitted || got != c.sponsorship {
+			t.Errorf("answer saved for %s on an Acme job: outcome %+v, sponsorship = %q, want %q", c.company, out, got, c.sponsorship)
+		}
+	}
+}
+
+func TestGreenhousePrecheckUsesTheAnswersOfTheJobsCompany(t *testing.T) {
+	for _, c := range []struct {
+		company string
+		want    job.Status
+	}{{"Acme", job.StatusSubmitted}, {"Globex", job.StatusSkippedTextareas}} {
+		fx := &fixture{withCode: true}
+		srv := fx.server(t)
+		r, _, j, _ := newRunner(t, srv, "/gh")
+		r.App.MaxRequiredTextareas = 0
+		r.QA = &config.QAMemory{Answers: append(testQA().Answers,
+			config.QAEntry{Patterns: []string{"why acme"}, Companies: []string{c.company}, Answer: "Your iOS craft."})}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		out := r.Apply(ctx, j)
+		cancel()
+		if out.Status != c.want {
+			t.Errorf("answer saved for %s on an Acme job: outcome %+v, want %s", c.company, out, c.want)
+		}
+	}
+}
+
+type promptRecorder struct{ prompts *[]string }
+
+func (l promptRecorder) TwoStep(_ context.Context, _, prompt string, _ json.RawMessage, _ any) (string, error) {
+	*l.prompts = append(*l.prompts, prompt)
+	return "", nil
+}
+
+func TestFallbackSeesOnlyTheAnswersOfTheJobsCompany(t *testing.T) {
+	var prompts []string
+	qa := &config.QAMemory{Answers: []config.QAEntry{
+		{Patterns: []string{"why are you interested in this position"}, Companies: []string{"Wispr"},
+			Answer: "The role spans iOS, Apple Watch and CarPlay."},
+		{Patterns: []string{"sponsorship"}, Answer: "Yes"},
+	}}
+	fa := &FallbackAnswerer{LLM: promptRecorder{&prompts}, CV: testCV(), QA: qa, Ontology: matcher.NewOntology(testCV())}
+	fields := []AXField{{ID: "q", Role: "textbox", Name: "Why are you interested in this position?", Required: true}}
+	for _, company := range []string{"Acme", "Wispr Flow"} {
+		if _, err := fa.Answer(context.Background(), "iOS Engineer", company, fields); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(prompts) != 2 || strings.Contains(prompts[0], "CarPlay") || !strings.Contains(prompts[1], "CarPlay") {
+		t.Errorf("Wispr's answer must reach the Wispr prompt only: %d prompts, Acme has it = %v", len(prompts),
+			len(prompts) > 0 && strings.Contains(prompts[0], "CarPlay"))
+	}
+	for i, p := range prompts {
+		if !strings.Contains(p, "sponsorship: Yes") {
+			t.Errorf("prompt %d lost the answer for every company", i)
+		}
 	}
 }
 

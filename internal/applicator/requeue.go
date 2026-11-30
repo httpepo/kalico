@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/httpepo/kalico/internal/config"
@@ -28,14 +29,21 @@ const requeueBuildKey = "requeue:build"
 // reevaluated the REJECTED jobs.
 const requeueCVKey = "requeue:cv"
 
+// queueAgain are the statuses `requeue <id>` sends back to the queue: a fixed
+// failure, a manual review done (GAP_PARTIAL, REVIEW_GEO) or the answers a
+// skip waited for, now saved (SKIPPED_TEXTAREAS, SKIPPED_LOW_CONFIDENCE).
+var queueAgain = []job.Status{job.StatusFailed, job.StatusGapPartial, job.StatusReviewGeo, job.StatusSkippedTextareas,
+	job.StatusSkippedLowConfidence}
+
 // Unconfirmed reports a failure after the submit click: the application may
 // have reached the company, so only `requeue <id>` sends it again, once
 // someone has checked the mailbox or the ATS.
 func Unconfirmed(reason string) bool { return strings.HasPrefix(reason, unconfirmedPrefix) }
 
-// Requeuer puts FAILED jobs back in the queue after a fix. The current
-// profile rules and negative gate are checked again, age apart, and a missing
-// or unusable resume is compiled again; the daemon then applies with every
+// Requeuer puts FAILED jobs back in the queue after a fix, and, by id, the
+// jobs held for a review or for answers (queueAgain). The current profile
+// rules and negative gate are checked again, age apart, and a missing or
+// unusable resume is compiled again; the daemon then applies with every
 // pre-flight check but the age. REJECTED jobs go back to matching instead
 // (NEW), after the profile rules alone, so the next match runs the gate, the
 // coverage, the auditor and the resume again, age apart too.
@@ -57,9 +65,9 @@ type Requeued struct {
 	Err            error
 }
 
-// RequeueIDs sends the given FAILED jobs again, whatever their requeues or
-// failure, and the given REJECTED jobs back to matching, whoever rejected
-// them.
+// RequeueIDs sends the given jobs of queueAgain back to the queue, whatever
+// their requeues or failure, and the given REJECTED jobs back to matching,
+// whoever rejected them.
 func (q *Requeuer) RequeueIDs(ctx context.Context, ids []int64) []Requeued {
 	out := make([]Requeued, 0, len(ids))
 	for _, id := range ids {
@@ -169,12 +177,12 @@ func (q *Requeuer) requeue(ctx context.Context, j *job.Job) Requeued {
 	if j.Status == job.StatusRejected {
 		return q.reopen(ctx, j, "requeued after: ")
 	}
-	if j.Status != job.StatusFailed {
-		res.Err = fmt.Errorf("job #%d is %s: only FAILED and REJECTED jobs are requeued", j.ID, j.Status)
+	if !slices.Contains(queueAgain, j.Status) {
+		res.Err = fmt.Errorf("job #%d is %s: requeue takes %s and REJECTED jobs", j.ID, j.Status, statusList(queueAgain))
 		return res
 	}
 	if why := q.refusal(ctx, j); why != "" {
-		if res.Err = q.Store.SetStatusFrom(ctx, j.ID, job.StatusFailed, job.StatusSkippedRules, why); res.Err == nil {
+		if res.Err = q.Store.SetStatusFrom(ctx, j.ID, j.Status, job.StatusSkippedRules, why); res.Err == nil {
 			res.Status, res.Detail = job.StatusSkippedRules, why
 		}
 		return res
@@ -184,7 +192,8 @@ func (q *Requeuer) requeue(ctx context.Context, j *job.Job) Requeued {
 		res.Err = err
 		return res
 	}
-	n, err := q.Store.Requeue(ctx, j.ID, resume, textutil.Truncate("requeued after: "+j.Reason, 500))
+	n, err := q.Store.Requeue(ctx, j.ID, db.Requeueing{From: j.Status, ResumePath: resume,
+		Reason: textutil.Truncate("requeued after: "+j.Reason, 500)})
 	if err != nil {
 		res.Err = err
 		return res
@@ -238,6 +247,14 @@ func (q *Requeuer) refusal(ctx context.Context, j *job.Job) string {
 	}
 	why, _ := matcher.NegativeGate(q.Ontology, j, matcher.CandidateSkills(q.Ontology, q.CV), q.Rules.Rules.StackRules.NegativeGate)
 	return why
+}
+
+func statusList(statuses []job.Status) string {
+	names := make([]string, len(statuses))
+	for i, s := range statuses {
+		names[i] = string(s)
+	}
+	return strings.Join(names, ", ")
 }
 
 func unchanged(j *job.Job, why string) Requeued {
