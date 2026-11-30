@@ -34,6 +34,12 @@ type Builder struct {
 	PdftotextBin string // default "pdftotext"
 	Paper        string // "a4" (default) or "us-letter"
 	Log          *slog.Logger
+	// MaxProjects is how many projects, the closest to the job, a resume
+	// shows (engine.yaml resume.max_projects); 0 shows them all.
+	MaxProjects int
+	// IgnoredGaps are the job skills never reported as missing
+	// (profile_rules.yaml ignored_gaps).
+	IgnoredGaps []string
 }
 
 // Data is what the Typst template reads from data.json.
@@ -49,7 +55,18 @@ type Data struct {
 	Volunteering   []Volunteer  `json:"volunteering"`
 	Languages      []string     `json:"languages"`
 	Certifications []string     `json:"certifications"`
+	Projects       []Project    `json:"projects"`
 	Paper          string       `json:"paper"`
+}
+
+// Project is one rendered project: a published app with its store link.
+type Project struct {
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	Platforms string `json:"platforms"`
+	URL       string `json:"url"`
+	Dates     string `json:"dates"`
+	Summary   string `json:"summary"`
 }
 
 // Contact is rendered as plain text ("Email: ..."), never icons.
@@ -87,7 +104,7 @@ type Education struct {
 
 // Build tailors, compiles and validates the resume of a job and returns the
 // PDF path (data/resumes/<company>_<title>.pdf).
-func (b *Builder) Build(ctx context.Context, j *job.Job, _ *matcher.Verdict) (string, error) {
+func (b *Builder) Build(ctx context.Context, j *job.Job, v *matcher.Verdict) (string, error) {
 	var proposal *Tailoring
 	if b.LLM != nil {
 		p, err := propose(ctx, b.LLM, b.CV, j)
@@ -97,17 +114,25 @@ func (b *Builder) Build(ctx context.Context, j *job.Job, _ *matcher.Verdict) (st
 			proposal = p
 		}
 	}
-	sel := apply(b.CV, b.Ontology, j, proposal)
-	for _, n := range sel.Notes {
-		b.logger().Info("tailoring corrected", "job", j.ID, "note", n)
-	}
-	data := b.render(sel)
+	sel := tailor{cv: b.CV, ont: b.Ontology, ignored: b.IgnoredGaps}.apply(j, proposal)
+	data := b.render(sel, j)
 	pdf, err := b.Compile(ctx, data)
 	if err != nil {
 		return "", err
 	}
-	if err := b.Validate(ctx, pdf, data); err != nil {
+	text, err := b.validated(ctx, pdf, data)
+	if err != nil {
 		return "", err
+	}
+	notes := sel.Notes
+	for _, k := range missingKeywords(text, data.Skills) {
+		notes = append(notes, fmt.Sprintf("job keyword %q is not extractable from the PDF", k))
+	}
+	for _, n := range notes {
+		b.logger().Info("tailoring corrected", "job", j.ID, "note", n)
+	}
+	if v != nil {
+		v.ResumeNotes = append(v.ResumeNotes, notes...)
 	}
 	if err := os.MkdirAll(b.OutDir, 0o755); err != nil {
 		return "", err
@@ -152,6 +177,18 @@ func uniquePath(p string) string {
 
 // DisplaySkill mirrors acronyms next to full names:
 // "Swift Package Manager (SPM)".
+// DisplaySkillFor shows a skill with the alias the job uses, if any
+// ("Swift Concurrency (async/await)"), else as DisplaySkill does.
+func DisplaySkillFor(s config.Skill, jobPadded string) string {
+	for _, a := range s.Aliases {
+		if textutil.ContainsPhrase(jobPadded, a) {
+			return s.Name + " (" + a + ")"
+		}
+	}
+	return DisplaySkill(s)
+}
+
+// DisplaySkill shows a skill with its upper-case acronym, if it has one.
 func DisplaySkill(s config.Skill) string {
 	for _, a := range s.Aliases {
 		if len(a) >= 2 && len(a) <= 6 && strings.ToUpper(a) == a && !strings.ContainsAny(a, " /") {
@@ -161,7 +198,16 @@ func DisplaySkill(s config.Skill) string {
 	return s.Name
 }
 
-func (b *Builder) render(sel Selection) Data {
+// projectDates shows when a project was published, and when it ended only
+// if it did: "– present" would claim ongoing work on every published app.
+func projectDates(start, end string) string {
+	if end == "" {
+		return start
+	}
+	return dates(start, end)
+}
+
+func (b *Builder) render(sel Selection, j *job.Job) Data {
 	cv := b.CV
 	p := cv.Personal
 	d := Data{
@@ -174,8 +220,16 @@ func (b *Builder) render(sel Selection) Data {
 	for _, s := range cv.Skills {
 		skills[s.Name] = s
 	}
+	jobPadded := textutil.Padded(j.Title + "\n" + j.Requirements + "\n" + j.Description)
 	for _, name := range sel.Skills {
-		d.Skills = append(d.Skills, DisplaySkill(skills[name]))
+		d.Skills = append(d.Skills, DisplaySkillFor(skills[name], jobPadded))
+	}
+	for i, p := range sel.Projects {
+		if b.MaxProjects > 0 && i == b.MaxProjects {
+			break
+		}
+		d.Projects = append(d.Projects, Project{Name: p.Name, Role: p.Role, Platforms: strings.Join(p.Platforms, ", "),
+			URL: p.URL, Dates: projectDates(p.Start, p.End), Summary: p.Summary})
 	}
 	for i, e := range cv.Experience {
 		x := Experience{Title: e.Title, Company: e.Company, Location: e.Location, Dates: dates(e.Start, e.End)}
@@ -209,6 +263,9 @@ func (b *Builder) render(sel Selection) Data {
 	}
 	if d.Volunteering == nil {
 		d.Volunteering = []Volunteer{}
+	}
+	if d.Projects == nil {
+		d.Projects = []Project{}
 	}
 	for i := range d.Experience {
 		if d.Experience[i].Bullets == nil {
@@ -325,11 +382,30 @@ func (b *Builder) compile(ctx context.Context, source []byte, data any) ([]byte,
 // Validate checks the ATS guarantees: size under 2.5 MB and fully
 // extractable text (pdftotext) containing the name, the e-mail and the skills.
 func (b *Builder) Validate(ctx context.Context, pdf []byte, data Data) error {
+	_, err := b.validated(ctx, pdf, data)
+	return err
+}
+
+// missingKeywords returns the listed skills that pdftotext could not find in
+// text.
+func missingKeywords(text string, skills []string) []string {
+	padded := textutil.Padded(text)
+	var out []string
+	for _, s := range skills {
+		if !textutil.ContainsPhrase(padded, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// validated runs the Validate checks and returns the PDF text.
+func (b *Builder) validated(ctx context.Context, pdf []byte, data Data) (string, error) {
 	if len(pdf) == 0 {
-		return errors.New("resume: empty PDF")
+		return "", errors.New("resume: empty PDF")
 	}
 	if len(pdf) > MaxPDFBytes {
-		return fmt.Errorf("resume: PDF is %d bytes, above the 2.5 MB limit", len(pdf))
+		return "", fmt.Errorf("resume: PDF is %d bytes, above the 2.5 MB limit", len(pdf))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -338,9 +414,9 @@ func (b *Builder) Validate(ctx context.Context, pdf []byte, data Data) error {
 	out, err := cmd.Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return fmt.Errorf("pdftotext not found: install poppler with `brew install poppler`")
+			return "", fmt.Errorf("pdftotext not found: install poppler with `brew install poppler`")
 		}
-		return fmt.Errorf("pdftotext: %w", err)
+		return "", fmt.Errorf("pdftotext: %w", err)
 	}
 	text := textutil.Padded(string(out))
 	var missing []string
@@ -359,7 +435,7 @@ func (b *Builder) Validate(ctx context.Context, pdf []byte, data Data) error {
 		missing = append(missing, fmt.Sprintf("%d of %d skills", len(data.Skills)-found, len(data.Skills)))
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("resume: text not extractable by ATS parsers (missing %s)", strings.Join(missing, ", "))
+		return "", fmt.Errorf("resume: text not extractable by ATS parsers (missing %s)", strings.Join(missing, ", "))
 	}
-	return nil
+	return string(out), nil
 }

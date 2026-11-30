@@ -87,8 +87,12 @@ func (a *App) Ontology() *matcher.Ontology {
 // Resume builds the resume factory.
 func (a *App) Resume(model matcher.TwoStepLLM, ont *matcher.Ontology) *resume.Builder {
 	e := a.Engine()
+	var ignored []string
+	if a.Config.Rules != nil {
+		ignored = a.Config.Rules.IgnoredGaps
+	}
 	return &resume.Builder{CV: a.Config.CV, Ontology: ont, LLM: model, TemplatePath: e.Paths.Template,
-		OutDir: e.Paths.ResumesDir, Log: a.Log}
+		OutDir: e.Paths.ResumesDir, Log: a.Log, MaxProjects: e.Resume.MaxProjects, IgnoredGaps: ignored}
 }
 
 // Matcher builds the matching funnel.

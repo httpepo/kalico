@@ -191,4 +191,7 @@ func writeScores(b *strings.Builder, j *job.Job, notes *Notes) {
 	if j.AuditCategory == matcher.RevisaoManualGeo {
 		notes.Warn("applied despite a location or work-authorization doubt (geo_review.apply_languages)")
 	}
+	for _, n := range v.ResumeNotes {
+		notes.Warn("resume: %s", n)
+	}
 }

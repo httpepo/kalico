@@ -164,9 +164,15 @@ deterministic checks: `ALTA_ADERENCIA` (queued, resume compiled),
 `geo_review.apply_languages`, hoping for visa sponsorship; otherwise left for you),
 `GAP_PARCIAL`, `REJEITADA`. The auditor is told never to count `ignored_gaps`.
 
-**Resume.** Only the top third changes: a title from your list, a two-line
-summary built from facts in the CV, skill order, and the most relevant existing
-bullets. Single-column Typst template, plain-text contact line, verified with
+**Resume.** A title from your list (or, for a job that involves iOS, the job's
+own title cleaned of locations and codes, never with a word it lacks), a
+two-line summary built from facts in the
+CV (a business domain the CV never mentions, such as "privacy", sends it back to
+the CV's own summary), exactly the CV skills the job asks for however many, with
+the alias the job uses ("Swift Concurrency (async/await)"), the most relevant
+existing bullets, and the `resume.max_projects` projects of `master_cv.yaml`
+closest to the job. Skills the job asks for that the CV lacks, and every other
+tailoring correction, come back as warnings in the application e-mail. Single-column Typst template, plain-text contact line, verified with
 `pdftotext` and < 2.5 MB.
 
 **Apply.** Channel priority: direct e-mail (SMTP, short letter + PDF) → ATS form

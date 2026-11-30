@@ -86,6 +86,24 @@
   }
 }
 
+#if items(data, "projects").len() > 0 {
+  section("Projects")
+  for p in items(data, "projects") {
+    text(weight: "bold", p.name)
+    if get(p, "role") != "" { [ — ] + p.role }
+    if get(p, "platforms") != "" { [ · ] + p.platforms }
+    h(1fr)
+    get(p, "dates")
+    linebreak()
+    p.summary
+    if get(p, "url") != "" {
+      linebreak()
+      p.url
+    }
+    v(0.35em)
+  }
+}
+
 #if items(data, "education").len() > 0 {
   section("Education")
   for ed in items(data, "education") {

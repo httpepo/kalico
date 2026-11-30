@@ -266,3 +266,48 @@ func TestSalaryFloorFor(t *testing.T) {
 		}
 	}
 }
+
+// Pedro, 29/11/2026: the apps he published go on the resume as projects.
+func TestMasterCVProjects(t *testing.T) {
+	base := `
+personal:
+  name: "Ana Souza"
+  email: "ana@souza.dev"
+skills:
+  - name: Swift
+projects:
+`
+	write := func(projects string) string {
+		p := filepath.Join(t.TempDir(), "master_cv.yaml")
+		os.WriteFile(p, []byte(base+projects), 0o600)
+		return p
+	}
+	cv, err := LoadMasterCV(write(`  - name: "Chrono Wrist"
+    role: "Developer"
+    platforms: ["watchOS", "iOS"]
+    url: "https://apps.apple.com/us/app/chrono-wrist/id6756188383"
+    summary: "Apple Watch timer for study and training sets."
+    skills: ["watchOS", "Objective-C"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cv.Projects) != 1 || cv.Projects[0].Platforms[0] != "watchOS" || cv.Projects[0].Skills[1] != "Objective-C" {
+		t.Errorf("projects = %+v", cv.Projects)
+	}
+	for name, bad := range map[string]string{
+		"no summary":     "  - name: \"Trinkit\"\n",
+		"no name":        "  - summary: \"A collector's app.\"\n",
+		"plain http url": "  - name: \"Trinkit\"\n    summary: \"A collector's app.\"\n    url: \"http://example.org\"\n",
+	} {
+		if _, err := LoadMasterCV(write(bad)); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
+func TestResumeDefaults(t *testing.T) {
+	if got := DefaultEngine().Resume.MaxProjects; got != 3 {
+		t.Errorf("resume.max_projects = %d, want 3", got)
+	}
+}

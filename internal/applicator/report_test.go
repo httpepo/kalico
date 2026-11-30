@@ -74,3 +74,19 @@ func TestSummaryFallsBackToThePosting(t *testing.T) {
 		t.Errorf("company summary = %q", got.Company)
 	}
 }
+
+// Pedro, 29/11/2026: the skills a job asks for and the CV lacks, and the
+// other tailoring corrections, come back in the report.
+func TestReportListsTheTailoringNotes(t *testing.T) {
+	j := reportJob(t)
+	audit, _ := json.Marshal(matcher.Verdict{Category: matcher.AltaAderencia, Confidence: 0.9,
+		ResumeNotes: []string{"the job asks for Rust, which master_cv.yaml does not list", "summary rejected: claims privacy, which is not in master_cv.yaml"}})
+	j.AuditJSON = string(audit)
+	rep := applicationReport(j, "greenhouse", "ok", Summary{}, &Notes{})
+	for _, want := range []string{"- resume: the job asks for Rust, which master_cv.yaml does not list",
+		"- resume: summary rejected: claims privacy, which is not in master_cv.yaml"} {
+		if !strings.Contains(rep.Body, want) {
+			t.Errorf("report lacks %q:\n%s", want, rep.Body)
+		}
+	}
+}

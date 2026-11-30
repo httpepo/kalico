@@ -46,14 +46,14 @@ func TestApplyKeepsOnlyCVContent(t *testing.T) {
 		Index     int      `json:"index"`
 		BulletIDs []string `json:"bullet_ids"`
 	}{0, []string{"e0b1", "e9b9"}})
-	sel := apply(c, ont, testJob(), p)
+	sel := applyTo(c, ont, testJob(), p)
 	if sel.Title != "Senior iOS Engineer" {
 		t.Errorf("title = %q", sel.Title)
 	}
 	if sel.Summary != c.Summary {
 		t.Errorf("invented summary accepted: %q", sel.Summary)
 	}
-	want := []string{"SwiftUI", "Swift Package Manager", "Swift", "UIKit", "GraphQL"}
+	want := []string{"SwiftUI", "Swift", "GraphQL"} // only what the job asks; UIKit and SPM are not asked
 	if strings.Join(sel.Skills, ",") != strings.Join(want, ",") {
 		t.Errorf("skills = %v", sel.Skills)
 	}
@@ -61,11 +61,11 @@ func TestApplyKeepsOnlyCVContent(t *testing.T) {
 		t.Errorf("bullets = %s", ids)
 	}
 	good := &Tailoring{Title: "mobile engineer (ios)", Summary: "SwiftUI and Swift engineer with 8 years of iOS apps."}
-	sel = apply(c, ont, testJob(), good)
+	sel = applyTo(c, ont, testJob(), good)
 	if sel.Title != "Mobile Engineer (iOS)" || sel.Summary != good.Summary {
 		t.Errorf("valid proposal rejected: %+v", sel)
 	}
-	det := apply(c, ont, testJob(), nil)
+	det := applyTo(c, ont, testJob(), nil)
 	if strings.Join(det.Skills[:3], ",") != "Swift,SwiftUI,GraphQL" || bulletIDs(det.Bullets[0])[:4] != "e0b1" {
 		t.Errorf("deterministic tailoring = %v %s", det.Skills, bulletIDs(det.Bullets[0]))
 	}
@@ -82,7 +82,8 @@ func bulletIDs(bs []config.Bullet) string {
 func TestApplyKeepsAgileAtProposedPosition(t *testing.T) {
 	c := &config.MasterCV{Titles: []string{"iOS Engineer"},
 		Skills: []config.Skill{{Name: "Swift"}, {Name: "Agile"}, {Name: "Scrum"}}}
-	sel := apply(c, matcher.NewOntology(c), &job.Job{}, &Tailoring{SkillsOrder: []string{"Agile", "Scrum", "Swift"}})
+	sel := applyTo(c, matcher.NewOntology(c), &job.Job{Posting: job.Posting{Requirements: "Swift, Agile and Scrum"}},
+		&Tailoring{SkillsOrder: []string{"Agile", "Scrum", "Swift"}})
 	want := []string{"Agile", "Scrum", "Swift"}
 	if !reflect.DeepEqual(sel.Skills, want) {
 		t.Fatalf("got %v, want %v", sel.Skills, want)
@@ -92,7 +93,8 @@ func TestApplyKeepsAgileAtProposedPosition(t *testing.T) {
 func TestApplyResolvesCanonicalNameToFamilyMember(t *testing.T) {
 	c := &config.MasterCV{Titles: []string{"iOS Engineer"},
 		Skills: []config.Skill{{Name: "Swift"}, {Name: "Scrum"}}}
-	sel := apply(c, matcher.NewOntology(c), &job.Job{}, &Tailoring{SkillsOrder: []string{"Agile", "Swift"}})
+	sel := applyTo(c, matcher.NewOntology(c), &job.Job{Posting: job.Posting{Requirements: "Agile teams writing Swift"}},
+		&Tailoring{SkillsOrder: []string{"Agile", "Swift"}})
 	want := []string{"Scrum", "Swift"}
 	if !reflect.DeepEqual(sel.Skills, want) {
 		t.Fatalf("got %v, want %v", sel.Skills, want)

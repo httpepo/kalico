@@ -22,7 +22,18 @@ type Engine struct {
 	Matching    Matching    `yaml:"matching"`
 	Application Application `yaml:"application"`
 	Alerts      Alerts      `yaml:"alerts"`
+	Resume      Resume      `yaml:"resume"`
 }
+
+// Resume shapes the tailored resume.
+type Resume struct {
+	// MaxProjects is how many master CV projects, the closest to the job,
+	// each resume shows.
+	MaxProjects int `yaml:"max_projects"`
+}
+
+// Pedro, 29/11/2026: three projects per resume.
+const resumeMaxProjects = 3
 
 // Alerts tell the candidate what happened without reading logs: one e-mail
 // (and a macOS banner) per application sent and per problem.
@@ -448,6 +459,8 @@ func (e *Engine) applyDefaults() {
 	setF(&w.CompanyWeight, 0.3)
 	setF(&w.K1, 1.2)
 	setF(&w.B, 0.75)
+
+	setInt(&e.Resume.MaxProjects, resumeMaxProjects)
 
 	a := &e.Application
 	setInt(&a.MaxPerDay, 20)

@@ -60,7 +60,8 @@ func propose(ctx context.Context, model matcher.TwoStepLLM, cv *config.MasterCV,
 		textutil.Truncate(orEmpty(j.Requirements, j.Description), 3000) + `
 
 Plan the tailoring in plain text:
-1. Which allowed title fits best.
+1. The resume title: when the job is an iOS role, the job's own title without locations, teams or codes,
+   using only words of the job title; otherwise the allowed title that fits best.
 2. A summary of at most two lines that mirrors the job's vocabulary using only facts above
    (no new technologies, numbers or employers).
 3. The skills ordered by relevance to the job (only names from SKILLS).
@@ -81,34 +82,50 @@ func orEmpty(v, def string) string {
 
 // Selection is the validated tailoring applied to the master CV.
 type Selection struct {
-	Title   string
-	Summary string
-	Skills  []string // master CV names, reordered (none dropped)
-	Bullets [][]config.Bullet
-	Notes   []string // what the validation corrected
+	Title    string
+	Summary  string
+	Skills   []string // the master CV skills the job asks for
+	Projects []config.Project
+	Bullets  [][]config.Bullet
+	Notes    []string // what the validation corrected
 }
 
 var numberRe = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
 
+// tailor applies a model proposal to the master CV for one job.
+type tailor struct {
+	cv      *config.MasterCV
+	ont     *matcher.Ontology
+	ignored []string // profile_rules.yaml ignored_gaps: never reported missing
+}
+
 // apply validates a proposal against master_cv.yaml. Anything that is not
 // already in the CV is discarded and replaced by the original content.
-func apply(cv *config.MasterCV, ont *matcher.Ontology, j *job.Job, t *Tailoring) Selection {
+func (tl tailor) apply(j *job.Job, t *Tailoring) Selection {
+	cv, ont := tl.cv, tl.ont
 	sel := Selection{Title: cv.Titles[0], Summary: strings.TrimSpace(cv.Summary)}
 	jobSkills := ont.Set(j.Title + "\n" + j.Requirements + "\n" + j.Description)
 	if t == nil {
 		t = &Tailoring{}
 		sel.Notes = append(sel.Notes, "deterministic tailoring (no model output)")
 	}
-	// Title: one of the allowed variants.
+	// Title: an allowed variant, or the job's own title when the job involves
+	// iOS (Pedro, 29/11/2026), cleaned but with no word the job title lacks.
+	wanted := strings.TrimSpace(t.Title)
+	allowed := false
 	for _, title := range cv.Titles {
-		if strings.EqualFold(strings.TrimSpace(t.Title), title) {
-			sel.Title = title
+		if strings.EqualFold(wanted, title) {
+			sel.Title, allowed = title, true
 		}
 	}
-	if t.Title != "" && sel.Title != t.Title && !strings.EqualFold(sel.Title, t.Title) {
-		sel.Notes = append(sel.Notes, fmt.Sprintf("title %q is not an allowed variant", t.Title))
+	switch {
+	case wanted == "" || allowed:
+	case tl.involvesIOS(jobSkills) && wordsWithin(wanted, j.Title) && len([]rune(wanted)) <= maxTitleRunes:
+		sel.Title = wanted
+	default:
+		sel.Notes = append(sel.Notes, fmt.Sprintf("title %q is neither an allowed variant nor the title of an iOS job", wanted))
 	}
-	// Summary: at most ~2 lines, only technologies and numbers present in the CV.
+	// Summary: at most ~2 lines, only technologies, numbers and domains present in the CV.
 	if s := strings.TrimSpace(t.Summary); s != "" {
 		if why := checkSummary(cv, ont, s); why == "" {
 			sel.Summary = s
@@ -116,36 +133,15 @@ func apply(cv *config.MasterCV, ont *matcher.Ontology, j *job.Job, t *Tailoring)
 			sel.Notes = append(sel.Notes, "summary rejected: "+why)
 		}
 	}
-	// Skills: proposed order first, the rest after — never dropped, never added.
-	byName := map[string]string{}
-	for _, s := range cv.Skills {
-		byName[strings.ToLower(s.Name)] = s.Name
-		if c, ok := ont.Canonical(s.Name); ok {
-			key := strings.ToLower(c)
-			if _, taken := byName[key]; !taken {
-				byName[key] = s.Name
-			}
-		}
-		for _, a := range s.Aliases {
-			byName[strings.ToLower(a)] = s.Name
-		}
+	// Skills: exactly the CV skills the job asks for, however many (Pedro, 29/11/2026).
+	sel.Skills = tl.requested(jobSkills, t.SkillsOrder)
+	if len(sel.Skills) == 0 {
+		sel.Notes = append(sel.Notes, "the job names no skill of master_cv.yaml: the resume has no skills section")
 	}
-	seen := map[string]bool{}
-	for _, name := range t.SkillsOrder {
-		if n, ok := byName[strings.ToLower(strings.TrimSpace(name))]; ok && !seen[n] {
-			sel.Skills = append(sel.Skills, n)
-			seen[n] = true
-		}
+	if missing := tl.missing(jobSkills); len(missing) > 0 {
+		sel.Notes = append(sel.Notes, "the job asks for "+strings.Join(missing, ", ")+", which master_cv.yaml does not list")
 	}
-	if len(t.SkillsOrder) == 0 {
-		sel.Skills = relevanceOrder(cv, ont, jobSkills)
-	} else {
-		for _, s := range cv.Skills {
-			if !seen[s.Name] {
-				sel.Skills = append(sel.Skills, s.Name)
-			}
-		}
-	}
+	sel.Projects = tl.rankProjects(jobSkills)
 	// Bullets: existing IDs of the same experience; at least three kept.
 	proposed := map[int][]string{}
 	for _, e := range t.Experience {
@@ -179,6 +175,133 @@ func apply(cv *config.MasterCV, ont *matcher.Ontology, j *job.Job, t *Tailoring)
 		sel.Bullets = append(sel.Bullets, chosen)
 	}
 	return sel
+}
+
+// maxTitleRunes keeps a job title borrowed for the resume to one line.
+const maxTitleRunes = 60
+
+// iosSkills mark a job that involves iOS.
+var iosSkills = []string{"iOS", "Swift", "SwiftUI", "UIKit", "Objective-C", "watchOS", "iPadOS", "visionOS"}
+
+func (tl tailor) involvesIOS(jobSkills map[string]bool) bool {
+	for _, name := range iosSkills {
+		c := name
+		if canon, ok := tl.ont.Canonical(name); ok {
+			c = canon
+		}
+		if jobSkills[c] {
+			return true
+		}
+	}
+	return false
+}
+
+// wordsWithin reports that every word of title is a word of jobTitle.
+func wordsWithin(title, jobTitle string) bool {
+	words := map[string]bool{}
+	for _, w := range strings.Fields(textutil.Normalize(jobTitle)) {
+		words[w] = true
+	}
+	for _, w := range strings.Fields(textutil.Normalize(title)) {
+		if !words[w] {
+			return false
+		}
+	}
+	return true
+}
+
+// requested returns the CV skills the job asks for (by name, alias or the
+// ontology), in the proposed order first, then in master CV order.
+func (tl tailor) requested(jobSkills map[string]bool, order []string) []string {
+	asked := map[string]bool{}
+	byName := map[string]string{}
+	for _, s := range tl.cv.Skills {
+		byName[strings.ToLower(s.Name)] = s.Name
+		if jobSkills[s.Name] {
+			asked[s.Name] = true
+		}
+		if c, ok := tl.ont.Canonical(s.Name); ok {
+			if jobSkills[c] {
+				asked[s.Name] = true
+			}
+			if _, taken := byName[strings.ToLower(c)]; !taken {
+				byName[strings.ToLower(c)] = s.Name
+			}
+		}
+		for _, a := range s.Aliases {
+			byName[strings.ToLower(a)] = s.Name
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, name := range order {
+		if n, ok := byName[strings.ToLower(strings.TrimSpace(name))]; ok && asked[n] && !seen[n] {
+			out = append(out, n)
+			seen[n] = true
+		}
+	}
+	for _, s := range tl.cv.Skills {
+		if asked[s.Name] && !seen[s.Name] {
+			out = append(out, s.Name)
+			seen[s.Name] = true
+		}
+	}
+	return out
+}
+
+// missing returns the job's skills the candidate does not have, apart from
+// the ignored gaps, sorted.
+func (tl tailor) missing(jobSkills map[string]bool) []string {
+	have := matcher.CandidateSkills(tl.ont, tl.cv)
+	ignored := map[string]bool{}
+	for _, g := range tl.ignored {
+		ignored[g] = true
+		if c, ok := tl.ont.Canonical(g); ok {
+			ignored[c] = true
+		}
+	}
+	var out []string
+	for s := range jobSkills {
+		if !have[s] && !ignored[s] {
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// rankProjects orders the CV projects by how many of the job's skills they
+// share (their skills, platforms and summary); ties keep the CV order.
+func (tl tailor) rankProjects(jobSkills map[string]bool) []config.Project {
+	scores := make([]int, len(tl.cv.Projects))
+	for i, p := range tl.cv.Projects {
+		hits := map[string]bool{}
+		for _, s := range p.Skills {
+			c := s
+			if canon, ok := tl.ont.Canonical(s); ok {
+				c = canon
+			}
+			if jobSkills[c] {
+				hits[c] = true
+			}
+		}
+		for s := range tl.ont.Extract(p.Summary + "\n" + strings.Join(p.Platforms, ", ")) {
+			if jobSkills[s] {
+				hits[s] = true
+			}
+		}
+		scores[i] = len(hits)
+	}
+	order := make([]int, len(tl.cv.Projects))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return scores[order[a]] > scores[order[b]] })
+	out := make([]config.Project, len(order))
+	for i, k := range order {
+		out[i] = tl.cv.Projects[k]
+	}
+	return out
 }
 
 func contains(list []config.Bullet, id string) bool {
@@ -219,30 +342,76 @@ func checkSummary(cv *config.MasterCV, ont *matcher.Ontology, s string) string {
 			return "uses the number " + n + ", which is not in master_cv.yaml"
 		}
 	}
+	if domain, ok := unbackedDomain(cv, s); ok {
+		return "claims " + domain + ", which is not in master_cv.yaml"
+	}
 	return ""
 }
 
-// relevanceOrder puts the CV skills the job mentions first.
-func relevanceOrder(cv *config.MasterCV, ont *matcher.Ontology, jobSkills map[string]bool) []string {
-	type ranked struct {
-		name string
-		hit  bool
-		pos  int
+// businessDomains group the words that claim a business domain. A summary
+// may only claim the domains master_cv.yaml mentions: the Proton summary
+// (29/11/2026) borrowed "privacy-centric" from the employer.
+var businessDomains = map[string][]string{
+	"privacy":     {"privacy"},
+	"finance":     {"fintech", "banking", "bank", "finance", "financial"},
+	"payments":    {"payments", "payment"},
+	"crypto":      {"crypto", "cryptocurrency", "blockchain", "web3"},
+	"healthcare":  {"healthcare", "health", "medical", "hospital", "clinical"},
+	"advertising": {"ads", "advertising", "adtech"},
+	"e-commerce":  {"e commerce", "ecommerce", "marketplace", "retail"},
+	"gaming":      {"gaming", "games", "game"},
+	"security":    {"security", "cybersecurity"},
+	"identity":    {"identity"},
+	"insurance":   {"insurance", "insurtech"},
+	"logistics":   {"logistics", "supply chain"},
+}
+
+// unbackedDomain returns the first business domain the summary claims and
+// master_cv.yaml never mentions.
+func unbackedDomain(cv *config.MasterCV, summary string) (string, bool) {
+	claim, corpus := textutil.Padded(summary), textutil.Padded(cvCorpus(cv))
+	names := make([]string, 0, len(businessDomains))
+	for name := range businessDomains {
+		names = append(names, name)
 	}
-	var list []ranked
-	for i, s := range cv.Skills {
-		hit := jobSkills[s.Name]
-		if c, ok := ont.Canonical(s.Name); ok && jobSkills[c] {
-			hit = true
+	sort.Strings(names)
+	for _, name := range names {
+		if _, claimed := textutil.ContainsAnyPhrase(claim, businessDomains[name]); !claimed {
+			continue
 		}
-		list = append(list, ranked{s.Name, hit, i})
+		if _, backed := textutil.ContainsAnyPhrase(corpus, businessDomains[name]); !backed {
+			return name, true
+		}
 	}
-	sort.SliceStable(list, func(a, b int) bool { return list[a].hit && !list[b].hit })
-	out := make([]string, len(list))
-	for i, r := range list {
-		out[i] = r.name
+	return "", false
+}
+
+// cvCorpus is every fact master_cv.yaml states, as text.
+func cvCorpus(cv *config.MasterCV) string {
+	parts := []string{cv.Summary, cv.Personal.Headline}
+	parts = append(parts, cv.Titles...)
+	parts = append(parts, cv.Awards...)
+	parts = append(parts, cv.Certifications...)
+	for _, s := range cv.Skills {
+		parts = append(parts, s.Name)
+		parts = append(parts, s.Aliases...)
 	}
-	return out
+	for _, e := range cv.Experience {
+		parts = append(parts, e.Title, e.Company)
+		for _, b := range e.Bullets {
+			parts = append(parts, b.Text)
+		}
+	}
+	for _, p := range cv.Projects {
+		parts = append(parts, p.Name, p.Summary)
+	}
+	for _, v := range cv.Volunteering {
+		parts = append(parts, v.Role, v.Organization)
+	}
+	for _, e := range cv.Education {
+		parts = append(parts, e.Degree, e.Institution)
+	}
+	return strings.Join(parts, "\n")
 }
 
 // rankBullets orders bullets by how many job skills they mention.
