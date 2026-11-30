@@ -91,7 +91,7 @@ const discoverJS = `() => {
     }
     return '';
   };
-  const labelOf = (el) => {
+  const labelParts = (el) => {
     const parts = [];
     if (el.labels && el.labels.length) for (const l of el.labels) parts.push(l.innerText);
     const lb = el.getAttribute('aria-labelledby');
@@ -100,8 +100,11 @@ const discoverJS = `() => {
     if (!parts.length) { const w = el.closest('label'); if (w) parts.push(w.innerText); }
     if (!parts.length) { const n = near(el); if (n) parts.push(n); }
     if (!parts.length && el.placeholder) parts.push(el.placeholder);
-    return txt(parts.join(' '));
+    return parts.map(txt).filter(Boolean);
   };
+  const withoutRepeats = (texts) => texts.filter((t, i) => !texts.some((o, j) => j !== i && o.includes(t) && (o.length > t.length || j < i)));
+  const labelOf = (el) => withoutRepeats(labelParts(el)).join(' ');
+  const optionText = (el) => labelParts(el).join(' ');
   const groupOf = (el) => {
     const fs = el.closest('fieldset');
     if (fs) { const lg = fs.querySelector('legend'); if (lg) return txt(lg.innerText); }
@@ -141,7 +144,7 @@ const discoverJS = `() => {
       if (!radios[key]) { radios[key] = { ...base, label: groupOf(el) }; out.push(radios[key]); }
       radios[key].required = radios[key].required || requiredMark.test(radios[key].label);
       const r = radios[key];
-      r.options.push({ value: id, text: labelOf(el) || el.value });
+      r.options.push({ value: id, text: optionText(el) || el.value });
       r.required = r.required || base.required;
       r.visible = r.visible || visible(el) || visible(el.closest('label'));
       continue;
@@ -151,7 +154,7 @@ const discoverJS = `() => {
       if (!checks[key]) { checks[key] = { ...base, type: 'checkboxes', label: groupLabel(el.name) }; out.push(checks[key]); }
       checks[key].required = checks[key].required || requiredMark.test(checks[key].label);
       const g = checks[key];
-      g.options.push({ value: id, text: labelOf(el) || el.value });
+      g.options.push({ value: id, text: optionText(el) || el.value });
       g.required = g.required || base.required;
       g.visible = g.visible || visible(el) || visible(el.closest('label'));
       g.checked = g.checked || base.checked;
@@ -185,6 +188,8 @@ const discoverJS = `() => {
   return JSON.stringify(out);
 }`
 
+const requiredMarkers = "*✱"
+
 // Discover returns the form controls of the page.
 func Discover(page *rod.Page) ([]Field, error) {
 	res, err := page.Eval(discoverJS)
@@ -196,7 +201,7 @@ func Discover(page *rod.Page) ([]Field, error) {
 		return nil, fmt.Errorf("discover fields: %w", err)
 	}
 	for i := range fields {
-		fields[i].Label = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(fields[i].Label), "*✱ "))
+		fields[i].Label = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(fields[i].Label), requiredMarkers+" "))
 	}
 	return fields, nil
 }

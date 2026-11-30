@@ -180,9 +180,12 @@ func TestModelAnswersBelowTheFloorAreRefused(t *testing.T) {
 }
 
 func TestPlainSalaryLabelIsAnExpectation(t *testing.T) {
-	for _, label := range []string{"Salary", "Salary *", "Compensation", "Pretensão"} {
+	for _, label := range []string{"Salary", "Salary *", "* Salary", "Salary* Salary", "Compensation", "Pretensão"} {
 		if k := Classify(textField(label)); k != KindSalary {
 			t.Errorf("Classify(%q) = %s, want %s", label, k, KindSalary)
 		}
+	}
+	if k := Classify(textField("* Current salary")); k == KindSalary {
+		t.Errorf("Classify(%q) = %s, want another kind", "* Current salary", k)
 	}
 }

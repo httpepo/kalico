@@ -642,10 +642,12 @@ func warnEmptyOptionalFields(fields []Field, answers []Answer, notes *Notes) {
 	}
 }
 
-// fieldName is the label of a field as a person reads it: before the
-// required marker, which some forms follow with the label again.
+// fieldName is the label of a field as a person reads it: without the
+// required markers around it, and before the "*" some forms follow with the
+// label again.
 func fieldName(f Field) string {
-	label, _, _ := strings.Cut(f.Label, "*")
+	label := strings.Trim(strings.TrimSpace(f.Label), requiredMarkers+" ")
+	label, _, _ = strings.Cut(label, "*")
 	return strings.TrimSpace(orDefault(strings.TrimSpace(label), f.Name))
 }
 
