@@ -154,6 +154,71 @@ func TestQALookupPrefersLongestPattern(t *testing.T) {
 	}
 }
 
+func TestQAAnswersForOneCompany(t *testing.T) {
+	path := filepath.Join(t.TempDir(), QAMemoryFile)
+	if err := os.WriteFile(path, []byte(`answers:
+  - patterns: ["why are you interested in this position"]
+    companies: ["Wispr"]
+    answer: "The role spans iOS, Apple Watch and CarPlay."
+  - patterns: ["why are you interested"]
+    answer: "I like building iOS products."
+  - patterns: ["sponsorship"]
+    answer: "Yes"
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	q, err := LoadQAMemory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		qa   *QAMemory
+		want string
+	}{
+		{"no job", q, "I like building iOS products."},
+		{"Wispr Flow", q.For("Wispr Flow"), "The role spans iOS, Apple Watch and CarPlay."},
+		{"WISPR FLOW", q.For("WISPR FLOW"), "The role spans iOS, Apple Watch and CarPlay."},
+		{"Wisprly", q.For("Wisprly"), "I like building iOS products."},
+		{"Acme", q.For("Acme"), "I like building iOS products."},
+	} {
+		if got, ok := c.qa.Lookup("Why are you interested in this position?"); !ok || got != c.want {
+			t.Errorf("%s: Lookup = %q, %v; want %q", c.name, got, ok, c.want)
+		}
+		if got, ok := c.qa.Lookup("Will you require visa sponsorship?"); !ok || got != "Yes" {
+			t.Errorf("%s: the answer for every company = %q, %v", c.name, got, ok)
+		}
+	}
+	var none *QAMemory
+	if none.For("Acme") != nil {
+		t.Error("a missing qa_memory.yaml gave answers")
+	}
+}
+
+func TestQAAnswerForTheCompanyWinsATie(t *testing.T) {
+	q := &QAMemory{Answers: []QAEntry{
+		{Patterns: []string{"why are you interested"}, Answer: "I like building iOS products."},
+		{Patterns: []string{"why are you interested"}, Companies: []string{"Wispr"}, Answer: "The role spans iOS and CarPlay."},
+	}}
+	if got, _ := q.For("Wispr Flow").Lookup("Why are you interested in this role?"); got != "The role spans iOS and CarPlay." {
+		t.Errorf("Wispr Flow got %q, want the answer written for it", got)
+	}
+}
+
+func TestQACompaniesMustNameACompany(t *testing.T) {
+	path := filepath.Join(t.TempDir(), QAMemoryFile)
+	if err := os.WriteFile(path, []byte(`answers:
+  - patterns: ["why are you interested"]
+    companies: [" "]
+    answer: "The role spans iOS and CarPlay."
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadQAMemory(path); err == nil || !strings.Contains(err.Error(), "empty company") {
+		t.Errorf("LoadQAMemory = %v, want an empty company error", err)
+	}
+}
+
 func TestFreshnessNeedsALimit(t *testing.T) {
 	dir := t.TempDir()
 	src, err := os.ReadFile(filepath.Join(exampleDir, "profile_rules.example.yaml"))

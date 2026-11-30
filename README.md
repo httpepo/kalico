@@ -44,7 +44,9 @@ and refuses to call them ready while they still hold placeholders. Then:
    reorder what is here; every technology it cites is checked against this file.
 2. **`config/qa_memory.yaml`** — fixed answers for knockout questions (work
    authorization, sponsorship, notice period, salary, time zone...). Matched by
-   phrase, answered verbatim, never by the model.
+   phrase, answered verbatim, never by the model. An entry with `companies` answers
+   only on those companies' jobs (a motivation answer written for one company), and the
+   model never sees it on another company's form.
 3. **`config/profile_rules.yaml`** — freshness (same day or an age window, ≤4h
    boost, timezone), on-site cities or whole countries (each with its visa rule and
    blocked terms), remote regions/languages/blocked terms, Brazil big-company list,
