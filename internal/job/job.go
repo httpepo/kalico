@@ -103,12 +103,13 @@ type Job struct {
 	AuditJSON     string
 	ResumePath    string
 	UpdatedAt     time.Time
-	Requeues      int // times `job-engine requeue` sent the job again after FAILED
+	Requeues      int // times `job-engine requeue` sent the job back to the queue (after FAILED, a review or saved answers)
 	Reopens       int // times the job went back to matching after REJECTED (new master_cv.yaml or `requeue <id>`)
 }
 
-// AgeExempt reports a job sent again after FAILED or REJECTED: its age no
-// longer turns it down, since the fix or the new skill may come days later.
+// AgeExempt reports a job sent again after FAILED, REJECTED, a review or saved
+// answers: its age no longer turns it down, since the fix, the new skill or
+// the answer may come days later.
 func (j *Job) AgeExempt() bool { return j.Requeues > 0 || j.Reopens > 0 }
 
 // PublishedTime returns the best known publication time of a posting: the
