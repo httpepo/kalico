@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -72,6 +73,9 @@ type Runner struct {
 	Report func(ctx context.Context, rep Report)
 	// Summarizer writes the job and company summaries of the report.
 	Summarizer *Summarizer
+	// CoverLetterPDF lays a cover letter out as a PDF (resume.Builder); nil
+	// leaves cover letter file inputs empty.
+	CoverLetterPDF func(ctx context.Context, body string) ([]byte, error)
 }
 
 // Outcome reports one attempt.
@@ -511,9 +515,11 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job, notes
 	if err != nil {
 		return 0, job.StatusFailed, err.Error()
 	}
-	profile := &Profile{CV: r.CV, QA: r.QA, ResumePath: resume, CoverLetter: func(ctx context.Context) (string, error) {
-		return r.Writer.Write(ctx, j).Body, nil
-	}, ResumeDOCX: func(ctx context.Context) (string, error) { return r.wordResume(ctx, resume) }}
+	letter := sync.OnceValue(func() string { return r.Writer.Write(ctx, j).Body })
+	profile := &Profile{CV: r.CV, QA: r.QA, ResumePath: resume,
+		CoverLetter:     func(context.Context) (string, error) { return letter(), nil },
+		CoverLetterFile: func(ctx context.Context) (string, error) { return r.coverLetterFile(ctx, j, letter()) },
+		ResumeDOCX:      func(ctx context.Context) (string, error) { return r.wordResume(ctx, resume) }}
 	answers, unknown, err := profile.Plan(ctx, fields)
 	if errors.Is(err, errWordOnly) {
 		return 0, job.StatusSkippedFormat, err.Error()
@@ -572,6 +578,28 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job, notes
 		r.Human.Pause(ctx)
 	}
 	return filled, "", ""
+}
+
+// coverLetterFile writes the cover letter PDF next to the resume copy of
+// the job, named after the candidate like it.
+func (r *Runner) coverLetterFile(ctx context.Context, j *job.Job, body string) (string, error) {
+	if r.CoverLetterPDF == nil {
+		return "", errors.New("no cover letter layout")
+	}
+	pdf, err := r.CoverLetterPDF(ctx, body)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(r.uploadDir(), fmt.Sprint(j.ID))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	name := strings.ReplaceAll(strings.TrimSpace(textutil.Fold(r.CV.Personal.Name)), " ", "_") + "_Cover_Letter.pdf"
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, pdf, 0o644); err != nil {
+		return "", err
+	}
+	return filepath.Abs(path)
 }
 
 // warnEmptyOptionalFields notes the visible optional fields left empty

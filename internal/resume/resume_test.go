@@ -145,3 +145,35 @@ func TestBuildCompilesAndValidates(t *testing.T) {
 		t.Error("a broken PDF must not validate")
 	}
 }
+
+func TestCoverLetterPDF(t *testing.T) {
+	for _, bin := range []string{"typst", "pdftotext"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("%s not installed", bin)
+		}
+	}
+	b := &Builder{CV: cv()}
+	body := "Dear hiring team,\n\nI am applying for the Senior iOS Engineer role. #set text(red) $x$ [link]\n\nBest,\nAna"
+	pdf, err := b.CoverLetterPDF(context.Background(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("pdftotext", writeTemp(t, pdf), "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Dear hiring team", "Senior iOS Engineer role. #set text(red) $x$ [link]", cv().Personal.Name} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("cover letter PDF lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func writeTemp(t *testing.T, data []byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "letter.pdf")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

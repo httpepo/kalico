@@ -561,6 +561,54 @@ func TestApplicationReportOfARealApplication(t *testing.T) {
 	}
 }
 
+// Pedro, 29/11/2026: a cover letter field gets the letter Kalico wrote, as a
+// PDF next to the resume, instead of staying empty.
+func TestCoverLetterIsAttached(t *testing.T) {
+	fx := &fixture{}
+	srv := fx.server(t)
+	r, _, j, _ := newRunner(t, srv, "/gh-react")
+	r.QA.Answers = append(r.QA.Answers,
+		config.QAEntry{Patterns: []string{"hear about"}, Answer: "Company careers page"},
+		config.QAEntry{Patterns: []string{"ios experience"}, Answer: "8"},
+		config.QAEntry{Patterns: []string{"work from the office"}, Answer: "Yes"})
+	var letters []string
+	r.CoverLetterPDF = func(_ context.Context, body string) ([]byte, error) {
+		letters = append(letters, body)
+		return []byte("%PDF-1.7 cover letter"), nil
+	}
+	var reports []Report
+	r.Report = func(_ context.Context, rep Report) { reports = append(reports, rep) }
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if out := r.Apply(ctx, j); out.Status != job.StatusSubmitted {
+		t.Fatalf("outcome = %+v", out)
+	}
+	fx.mu.Lock()
+	got, _ := fx.react["cover_letter"].(string)
+	fx.mu.Unlock()
+	if got != "Ana_Souza_Cover_Letter.pdf" {
+		t.Errorf("cover letter uploaded = %q", got)
+	}
+	if len(letters) != 1 || !strings.Contains(letters[0], "Ana") {
+		t.Errorf("letters written = %q", letters)
+	}
+	if len(reports) != 1 || strings.Contains(reports[0].Body, "Cover Letter") {
+		t.Errorf("the cover letter must not be reported as empty: %+v", reports)
+	}
+}
+
+func TestOnlyTheResumeAndKalicosCoverLetterAreUploaded(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "letter.pdf")
+	writeFile(t, path)
+	for src, allowed := range map[string]bool{sourceResume: true, sourceCoverLetter: true, "llm": false, "qa": false} {
+		_, err := uploadablePath(Answer{Value: path, Source: src}, dir)
+		if (err == nil) != allowed {
+			t.Errorf("source %s: err = %v, allowed = %v", src, err, allowed)
+		}
+	}
+}
+
 func TestChooseOptionFallbacks(t *testing.T) {
 	opts := func(texts ...string) []Option {
 		out := make([]Option, len(texts))

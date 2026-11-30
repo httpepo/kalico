@@ -237,6 +237,61 @@ func (b *Builder) Compile(ctx context.Context, data Data) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resume template: %w", err)
 	}
+	return b.compile(ctx, tmpl, data)
+}
+
+// letterTemplate lays out the cover letter. Its text comes from data.json, so
+// nothing the model wrote is read as Typst markup.
+const letterTemplate = `#let data = json("data.json")
+#set page(paper: data.paper, margin: (x: 2.2cm, y: 2cm))
+#set text(font: ("Helvetica Neue", "Helvetica", "Arial", "Liberation Sans", "DejaVu Sans"), size: 11pt, lang: "en")
+#set par(leading: 0.7em, spacing: 1.2em)
+#text(size: 16pt, weight: "bold", data.name)
+#linebreak()
+#text(size: 9.5pt, data.contact)
+#v(1.4em)
+#for paragraph in data.paragraphs {
+  par(paragraph.join(linebreak()))
+}
+`
+
+// letterData is what letterTemplate reads.
+type letterData struct {
+	Name       string     `json:"name"`
+	Contact    string     `json:"contact"`
+	Paragraphs [][]string `json:"paragraphs"`
+	Paper      string     `json:"paper"`
+}
+
+// CoverLetterPDF lays out a cover letter under the candidate's name and
+// contact line.
+func (b *Builder) CoverLetterPDF(ctx context.Context, body string) ([]byte, error) {
+	p := b.CV.Personal
+	var contact []string
+	for _, c := range []string{p.Email, p.Phone, p.Location, p.Links.LinkedIn} {
+		if strings.TrimSpace(c) != "" {
+			contact = append(contact, c)
+		}
+	}
+	var paragraphs [][]string
+	for _, block := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+		var lines []string
+		for _, l := range strings.Split(block, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) > 0 {
+			paragraphs = append(paragraphs, lines)
+		}
+	}
+	return b.compile(ctx, []byte(letterTemplate), letterData{Name: p.Name, Contact: strings.Join(contact, " · "),
+		Paragraphs: paragraphs, Paper: orEmpty(b.Paper, "a4")})
+}
+
+// compile runs typst on source with data as data.json in a private
+// directory and returns the PDF bytes.
+func (b *Builder) compile(ctx context.Context, source []byte, data any) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "kalico-resume-")
 	if err != nil {
 		return nil, err
@@ -249,7 +304,7 @@ func (b *Builder) Compile(ctx context.Context, data Data) ([]byte, error) {
 	if err := os.WriteFile(filepath.Join(dir, "data.json"), raw, 0o600); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.typ"), tmpl, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.typ"), source, 0o600); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)

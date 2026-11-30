@@ -111,7 +111,10 @@ type Answer struct {
 	Confidence float64
 }
 
-const sourceResume = "resume"
+const (
+	sourceResume      = "resume"
+	sourceCoverLetter = "cover_letter" // the PDF of the letter Kalico wrote
+)
 
 // errWordOnly: the resume input refuses PDF and no Word copy can be made.
 var errWordOnly = errors.New("the form only accepts Word resumes")
@@ -135,6 +138,9 @@ type Profile struct {
 	ResumeDOCX func(ctx context.Context) (string, error)
 	// CoverLetter writes a short, validated cover letter (LLM or template).
 	CoverLetter func(ctx context.Context) (string, error)
+	// CoverLetterFile lays the same letter out as a PDF in the upload
+	// directory, for cover letter file inputs.
+	CoverLetterFile func(ctx context.Context) (string, error)
 }
 
 func (p *Profile) fromCV(k Kind) string {
@@ -226,7 +232,11 @@ func (p *Profile) Plan(ctx context.Context, fields []Field) (answers []Answer, u
 				continue
 			}
 		case KindCoverFile:
-			// attachments other than the resume are never filled
+			if p.CoverLetterFile != nil {
+				if path, err := p.CoverLetterFile(ctx); err == nil && add(path, sourceCoverLetter) {
+					continue
+				}
+			}
 		case KindEEO:
 			if (hasChoices(f) || f.Combobox) && add("decline", "eeo") {
 				continue

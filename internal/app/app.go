@@ -155,7 +155,10 @@ func (a *App) Runner(ctx context.Context, dryRun bool) (*applicator.Runner, erro
 		Fallback:   &applicator.FallbackAnswerer{LLM: model, CV: a.Config.CV, QA: a.Config.QA, Ontology: ont},
 		Writer:     &applicator.Writer{LLM: model, CV: a.Config.CV, Ontology: ont},
 		Summarizer: &applicator.Summarizer{LLM: model},
-		Log:        a.Log, DryRun: dryRun,
+		CoverLetterPDF: func(ctx context.Context, body string) ([]byte, error) {
+			return a.Resume(model, ont).CoverLetterPDF(ctx, body)
+		},
+		Log: a.Log, DryRun: dryRun,
 	}
 	if !dryRun {
 		n := a.Notifier(ctx)
