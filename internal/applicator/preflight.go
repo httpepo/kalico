@@ -14,6 +14,7 @@ import (
 
 	"github.com/httpepo/kalico/internal/config"
 	"github.com/httpepo/kalico/internal/job"
+	"github.com/httpepo/kalico/internal/matcher"
 	"github.com/httpepo/kalico/internal/textutil"
 )
 
@@ -84,6 +85,26 @@ func checkResumeFile(path, resumesDir string) Check {
 		return Check{job.StatusFailed, "resume file unusable: " + err.Error()}
 	}
 	return Check{}
+}
+
+// outdatedResume reports a resume not compiled from the master_cv.yaml in use
+// (its Version, recorded in the job's audit; a job without an audit has
+// nothing to compare): it may claim what the CV no longer says.
+func outdatedResume(j *job.Job, cv *config.MasterCV) bool {
+	if cv == nil || cv.Version == "" {
+		return false
+	}
+	v := verdictOf(j.AuditJSON)
+	return v != nil && v.ResumeCV != cv.Version
+}
+
+// verdictOf decodes a job's audit, nil when it has none.
+func verdictOf(auditJSON string) *matcher.Verdict {
+	var v matcher.Verdict
+	if json.Unmarshal([]byte(auditJSON), &v) != nil {
+		return nil
+	}
+	return &v
 }
 
 func readableFile(path string) error {

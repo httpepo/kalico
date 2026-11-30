@@ -20,17 +20,25 @@ import (
 type fakeBuilder struct {
 	dir     string
 	err     error
+	cv      string
+	note    string
 	built   []int64
 	onBuild func()
 }
 
-func (b *fakeBuilder) Build(_ context.Context, j *job.Job, _ *matcher.Verdict) (string, error) {
+func (b *fakeBuilder) Build(_ context.Context, j *job.Job, v *matcher.Verdict) (string, error) {
 	b.built = append(b.built, j.ID)
 	if b.onBuild != nil {
 		b.onBuild()
 	}
 	if b.err != nil {
 		return "", b.err
+	}
+	if v != nil {
+		v.ResumeCV = b.cv
+		if b.note != "" {
+			v.ResumeNotes = append(v.ResumeNotes, b.note)
+		}
 	}
 	path := filepath.Join(b.dir, fmt.Sprintf("Rebuilt_%d.pdf", j.ID))
 	return path, os.WriteFile(path, []byte("%PDF-1.7 rebuilt"), 0o644)

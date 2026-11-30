@@ -321,6 +321,106 @@ func TestGreenhouseFlowWithSecurityCode(t *testing.T) {
 	}
 }
 
+func runnerWithAudit(t *testing.T, fx *fixture, audit string, b *fakeBuilder) (*Runner, *db.Store, *job.Job) {
+	t.Helper()
+	r, store, j, _ := newRunner(t, fx.server(t), "/gh")
+	b.dir, r.Resume = r.ResumesDir, b
+	cv := *testCV()
+	cv.Version = "cv-v2"
+	r.CV = &cv
+	if _, err := store.SQL().Exec(`UPDATE jobs SET audit_json = ? WHERE id = ?`, audit, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	j.AuditJSON = audit
+	return r, store, j
+}
+
+func TestApplyCompilesAgainAResumeFromAnotherCV(t *testing.T) {
+	for _, c := range []struct {
+		name, audit string
+		recompiled  bool
+	}{
+		{"resume from an earlier CV", `{"category":"ALTA_ADERENCIA","resume_notes":["a note of the old resume"],"resume_cv":"cv-v1"}`, true},
+		{"resume from the CV in use", `{"category":"ALTA_ADERENCIA","resume_cv":"cv-v2"}`, false},
+		{"audit written before versions were kept", `{"category":"ALTA_ADERENCIA"}`, true},
+		{"job without an audit", "", false},
+	} {
+		b := &fakeBuilder{cv: "cv-v2", note: "the job asks for Bitrise, which master_cv.yaml does not list"}
+		r, store, j := runnerWithAudit(t, &fixture{withCode: true}, c.audit, b)
+		var reports []string
+		r.Report = func(_ context.Context, rep Report) { reports = append(reports, rep.Body) }
+		old := j.ResumePath
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		out := r.Apply(ctx, j)
+		cancel()
+		after, _ := store.GetJob(context.Background(), j.ID)
+		if out.Status != job.StatusSubmitted || (len(b.built) == 1) != c.recompiled || (after.ResumePath != old) != c.recompiled {
+			t.Errorf("%s: outcome %+v, built %v, resume %s (was %s)", c.name, out, b.built, after.ResumePath, old)
+		}
+		if c.recompiled && c.audit != "" {
+			if !strings.Contains(after.AuditJSON, `"resume_cv":"cv-v2"`) || !strings.Contains(after.AuditJSON, "Bitrise") ||
+				strings.Contains(after.AuditJSON, "old resume") {
+				t.Errorf("%s: audit %s, want the version and notes of the new resume only", c.name, after.AuditJSON)
+			}
+			if len(reports) != 1 || !strings.Contains(reports[0], "Bitrise") || strings.Contains(reports[0], "old resume") {
+				t.Errorf("%s: report %q, want the notes of the new resume", c.name, reports)
+			}
+		}
+	}
+}
+
+func TestApplyNeverSendsAnOutdatedResume(t *testing.T) {
+	fx := &fixture{withCode: true}
+	r, store, j := runnerWithAudit(t, fx, `{"category":"ALTA_ADERENCIA","resume_cv":"cv-v1"}`,
+		&fakeBuilder{err: errors.New("model unavailable")})
+	out := r.Apply(context.Background(), j)
+	after, _ := store.GetJob(context.Background(), j.ID)
+	fx.mu.Lock()
+	posted := len(fx.form) > 0
+	fx.mu.Unlock()
+	if out.Status != "" || out.Attempted || posted || after.Status != job.StatusQueued || !strings.Contains(out.Detail, "master_cv.yaml") {
+		t.Errorf("outcome %+v, form posted %v; job is %s; want it left queued", out, posted, after.Status)
+	}
+}
+
+func TestAConfigChangeRestartsBeforeTheResumeIsCompiledAgain(t *testing.T) {
+	b := &fakeBuilder{cv: "cv-v2"}
+	r, store, j := runnerWithAudit(t, &fixture{withCode: true}, `{"category":"ALTA_ADERENCIA","resume_cv":"cv-v1"}`, b)
+	r.Changed = func() bool { return true }
+	out := r.Apply(context.Background(), j)
+	after, _ := store.GetJob(context.Background(), j.ID)
+	if out.Status != "" || len(b.built) != 0 || after.Status != job.StatusQueued {
+		t.Errorf("outcome %+v, built %v, job is %s; want it left queued for the restarted daemon", out, b.built, after.Status)
+	}
+}
+
+func TestDryRunKeepsAnOutdatedResume(t *testing.T) {
+	b := &fakeBuilder{cv: "cv-v2"}
+	r, store, j := runnerWithAudit(t, &fixture{withCode: true}, `{"category":"ALTA_ADERENCIA","resume_cv":"cv-v1"}`, b)
+	r.DryRun = true
+	old := j.ResumePath
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	out := r.Apply(ctx, j)
+	after, _ := store.GetJob(context.Background(), j.ID)
+	if len(b.built) != 0 || after.ResumePath != old || !strings.Contains(out.Detail, "not submitted") {
+		t.Errorf("dry run: outcome %+v, built %v, resume %s (was %s)", out, b.built, after.ResumePath, old)
+	}
+}
+
+func TestPausedAdapterLeavesAnOutdatedResumeAlone(t *testing.T) {
+	b := &fakeBuilder{cv: "cv-v2"}
+	r, store, j := runnerWithAudit(t, &fixture{withCode: true}, `{"category":"ALTA_ADERENCIA","resume_cv":"cv-v1"}`, b)
+	for range r.App.BreakerThreshold {
+		if _, err := store.RecordAdapterResult(context.Background(), job.ATSGreenhouse, false, "timeout", r.App.BreakerThreshold); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := r.Apply(context.Background(), j); out.Status != "" || len(b.built) != 0 {
+		t.Errorf("paused adapter: outcome %+v, built %v; want the job left queued and its resume untouched", out, b.built)
+	}
+}
+
 func TestAshbyStyleFormWithFallback(t *testing.T) {
 	fx := &fixture{}
 	srv := fx.server(t)

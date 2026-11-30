@@ -146,6 +146,7 @@ func TestBuildPrintsProjectsAndRecordsNotesInTheVerdict(t *testing.T) {
 		}
 	}
 	c := fidelityCV()
+	c.Version = "cv-v2"
 	b := &Builder{CV: c, Ontology: matcher.NewOntology(c), MaxProjects: 3, OutDir: t.TempDir(),
 		TemplatePath: filepath.Join("..", "..", "config", "templates", "ats_resume.typ")}
 	v := &matcher.Verdict{}
@@ -170,6 +171,9 @@ func TestBuildPrintsProjectsAndRecordsNotesInTheVerdict(t *testing.T) {
 	}
 	if notes := strings.Join(v.ResumeNotes, " | "); !strings.Contains(notes, "Jetpack Compose") {
 		t.Errorf("verdict notes = %q", notes)
+	}
+	if v.ResumeCV != "cv-v2" {
+		t.Errorf("verdict resume CV = %q, want the version of the CV the resume came from", v.ResumeCV)
 	}
 }
 
