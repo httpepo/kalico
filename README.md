@@ -183,7 +183,9 @@ Forms are filled by label with human typing (45–110 ms per key; a field the pa
 changed meanwhile, as Lever does when it reads the resume, is typed again), honeypots
 are never touched, diversity questions (English or Portuguese) are declined, "how did
 you hear about us" takes the company's site, else Other, else any option but a
-referral, dropdowns are answered by clicking the matching option, unknown
+referral, salary expectations come from `salary_floor` (the greater of the floor
+and the start of the posted range, in the currency and period the question asks;
+an answer below the floor, from any source, skips the job), dropdowns are answered by clicking the matching option, unknown
 fields go to the local model through Chrome's Accessibility Tree and are only
 used with confidence ≥ 0.80. Greenhouse security codes (English or Portuguese)
 are read from the mailbox (every 5 s, up to 2 min); confirmation e-mails turn `SUBMITTED` into

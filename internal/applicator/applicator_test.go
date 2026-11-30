@@ -181,6 +181,15 @@ document.addEventListener('submit', (e) => { e.preventDefault(); e.stopImmediate
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		io.WriteString(w, strings.Replace(string(b), "</form>", upload, 1))
 	})
+	mux.HandleFunc("/gh-salary", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := os.ReadFile(filepath.Join("testdata", "greenhouse.html"))
+		fields := `<div><label for="salary">` + protonSalaryQuestion + ` *</label><input id="salary" name="salary_text" required></div>
+  <div><label for="band">Expected salary band *</label><select id="band" name="salary_band" required><option value="">Please select</option>
+    <option>£50,000 - £60,000</option><option>£60,001 - £75,000</option><option>£75,001 - £90,000</option></select></div>
+  <div><label for="monthly">Monthly salary expectation in GBP (numbers only) *</label><input id="monthly" type="number" name="salary_monthly" required></div></form>`
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, strings.Replace(string(b), "</form>", fields, 1))
+	})
 	mux.HandleFunc("/gh-react-submit", func(w http.ResponseWriter, r *http.Request) {
 		fx.mu.Lock()
 		json.NewDecoder(r.Body).Decode(&fx.react)
@@ -606,6 +615,33 @@ func TestOnlyTheResumeAndKalicosCoverLetterAreUploaded(t *testing.T) {
 		if (err == nil) != allowed {
 			t.Errorf("source %s: err = %v, allowed = %v", src, err, allowed)
 		}
+	}
+}
+
+// Pedro, 29/11/2026: salary expectations come from salary_floor, in the
+// question's currency and period, whatever the field type.
+func TestSalaryExpectationsOnARealForm(t *testing.T) {
+	fx := &fixture{}
+	srv := fx.server(t)
+	r, _, j, _ := newRunner(t, srv, "/gh-salary")
+	r.SalaryFloor = pedroFloors()
+	j.Region, j.Location = "onsite:London", "London, United Kingdom"
+	var reports []Report
+	r.Report = func(_ context.Context, rep Report) { reports = append(reports, rep) }
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if out := r.Apply(ctx, j); out.Status != job.StatusSubmitted {
+		t.Fatalf("outcome = %+v", out)
+	}
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	for k, want := range map[string]string{"salary_text": "GBP 70,000+ per year", "salary_band": "£60,001 - £75,000", "salary_monthly": "5834"} {
+		if got := fx.form[k]; got != want {
+			t.Errorf("form[%s] = %q, want %q", k, got, want)
+		}
+	}
+	if len(reports) != 1 || !strings.Contains(reports[0].Body, "Salary expectation sent:") {
+		t.Errorf("reports = %+v", reports)
 	}
 }
 

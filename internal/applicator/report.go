@@ -16,7 +16,19 @@ import (
 
 // Notes collects the warnings one application raised: hints to improve the
 // resume, qa_memory.yaml or Kalico itself. A nil *Notes drops them.
-type Notes struct{ warnings []string }
+type Notes struct {
+	warnings []string
+	salary   string // the salary expectation sent, if the form asked for one
+}
+
+// SalarySent records the salary expectation answered from salary_floor with
+// the floor (remote or onsite) it came from.
+func (n *Notes) SalarySent(answer, workplace string) {
+	if n == nil {
+		return
+	}
+	n.salary = fmt.Sprintf("%s (salary_floor, %s)", answer, workplace)
+}
 
 // Warn records one warning.
 func (n *Notes) Warn(format string, args ...any) {
@@ -137,6 +149,9 @@ func applicationReport(j *job.Job, channel, detail string, sum Summary, notes *N
 	var b strings.Builder
 	fmt.Fprintf(&b, "Company: %s\nJob: %s\nLocation: %s\nChannel: %s\nPosting: %s\nResume: %s\nResult: %s\n",
 		j.Company, j.Title, orDefault(j.Location, "-"), channel, link, resume, detail)
+	if notes.salary != "" {
+		fmt.Fprintf(&b, "Salary expectation sent: %s\n", notes.salary)
+	}
 	fmt.Fprintf(&b, "\nJOB SUMMARY\n%s\n\nCOMPANY SUMMARY\n%s\n\nKALICO SCORE\n", orDefault(sum.Job, "-"), orDefault(sum.Company, "-"))
 	writeScores(&b, j, notes)
 	b.WriteString("\nWARNINGS (possible improvements to the resume, qa_memory.yaml or Kalico)\n")

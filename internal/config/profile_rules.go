@@ -33,6 +33,17 @@ type SalaryFloor struct {
 	Onsite map[string]float64 `yaml:"onsite"`
 }
 
+// For returns the annual floor in currency for a job accepted under region:
+// the remote floors for "remote…" regions, the on-site ones otherwise.
+func (f SalaryFloor) For(region, currency string) (float64, bool) {
+	floors := f.Onsite
+	if strings.HasPrefix(region, "remote") {
+		floors = f.Remote
+	}
+	floor, ok := floors[currency]
+	return floor, ok && floor > 0
+}
+
 // Freshness controls the recency rules.
 type Freshness struct {
 	SameDayOnly bool `yaml:"same_day_only"`

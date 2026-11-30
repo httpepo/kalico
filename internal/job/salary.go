@@ -41,6 +41,15 @@ func (s Salary) AnnualLowerBound() float64 {
 	if amount == 0 {
 		amount = s.Max
 	}
+	return s.annual(amount)
+}
+
+// AnnualRange is the range per year; a zero bound stays open.
+func (s Salary) AnnualRange() (lo, hi float64) {
+	return s.annual(s.Min), s.annual(s.Max)
+}
+
+func (s Salary) annual(amount float64) float64 {
 	switch s.Period {
 	case PerHour:
 		return amount * hoursPerYear
@@ -48,6 +57,17 @@ func (s Salary) AnnualLowerBound() float64 {
 		return amount * monthsPerYear
 	}
 	return amount
+}
+
+// PerPeriod converts an annual amount to the period.
+func PerPeriod(annual float64, period SalaryPeriod) float64 {
+	switch period {
+	case PerHour:
+		return annual / hoursPerYear
+	case PerMonth:
+		return annual / monthsPerYear
+	}
+	return annual
 }
 
 var (
@@ -66,6 +86,66 @@ var (
 	salaryLabels = []string{"salary range", "salary", "pay", "compensation", "remuneration", "base salary",
 		"faixa salarial", "salario", "remuneracao"}
 )
+
+// currencyToken finds a currency without an amount ("in GBP", "(£)");
+// otherCurrencyCode finds, written in capitals, the ISO codes salaries are
+// never parsed in, so a question "in CHF" is not answered in another one.
+var (
+	currencyToken     = regexp.MustCompile(`(?i)(us\$|ca\$|c\$|a\$|r\$|€|£|\$)|\b(usd|cad|aud|brl|eur|gbp)\b`)
+	otherCurrencyCode = regexp.MustCompile(`\b(CHF|SEK|NOK|DKK|PLN|CZK|HUF|RON|SGD|HKD|JPY|CNY|INR|MXN|NZD|ZAR|AED|ILS)\b`)
+)
+
+// CurrencyIn returns the only currency text names; countries resolve a bare
+// "$". Two different currencies are ambiguous and give none.
+func CurrencyIn(text string, countries []string) (string, bool) {
+	found := ""
+	for _, m := range append(currencyToken.FindAllString(text, -1), otherCurrencyCode.FindAllString(text, -1)...) {
+		c, known := currencyOf[strings.ToLower(m)]
+		if !known {
+			c = m
+		}
+		if c == "$" {
+			c = resolveDollar(countries)
+		}
+		if found != "" && found != c {
+			return "", false
+		}
+		found = c
+	}
+	return found, found != ""
+}
+
+// countryCurrency maps ISO 3166-1 alpha-2 codes to the currency salaries are
+// quoted in there.
+var countryCurrency = map[string]string{"US": "USD", "CA": "CAD", "GB": "GBP", "BR": "BRL", "AU": "AUD",
+	"AT": "EUR", "BE": "EUR", "CY": "EUR", "DE": "EUR", "EE": "EUR", "ES": "EUR", "FI": "EUR", "FR": "EUR",
+	"GR": "EUR", "HR": "EUR", "IE": "EUR", "IT": "EUR", "LT": "EUR", "LU": "EUR", "LV": "EUR", "MT": "EUR",
+	"NL": "EUR", "PT": "EUR", "SI": "EUR", "SK": "EUR"}
+
+// CountryCurrency returns the currency of a country code.
+func CountryCurrency(code string) (string, bool) {
+	c, ok := countryCurrency[strings.ToUpper(code)]
+	return c, ok
+}
+
+// PeriodIn returns the only salary period text names ("annual", "per
+// month", "hourly", "por mês").
+func PeriodIn(text string) (SalaryPeriod, bool) {
+	if named := namedPeriods(textutil.Padded(text)); len(named) == 1 {
+		return named[0], true
+	}
+	return PeriodUnknown, false
+}
+
+func namedPeriods(padded string) []SalaryPeriod {
+	var named []SalaryPeriod
+	for _, period := range []SalaryPeriod{PerYear, PerMonth, PerHour} {
+		if _, ok := textutil.ContainsAnyPhrase(padded, periodWords[period]); ok {
+			named = append(named, period)
+		}
+	}
+	return named
+}
 
 // ParseSalary reads a pay range from a salary field or a labeled salary line.
 // countries (ISO 3166-1 alpha-2) resolve a bare "$". Anything ambiguous (two
@@ -197,19 +277,12 @@ func resolveDollar(countries []string) string {
 }
 
 func salaryPeriod(padded, currency string, figure float64) (SalaryPeriod, bool) {
-	found := PeriodUnknown
-	for _, period := range []SalaryPeriod{PerYear, PerMonth, PerHour} {
-		if _, ok := textutil.ContainsAnyPhrase(padded, periodWords[period]); !ok {
-			continue
-		}
-		if found != PeriodUnknown {
-			return PeriodUnknown, false
-		}
-		found = period
-	}
+	named := namedPeriods(padded)
 	switch {
-	case found != PeriodUnknown:
-		return found, true
+	case len(named) > 1:
+		return PeriodUnknown, false
+	case len(named) == 1:
+		return named[0], true
 	case currency == "BRL":
 		return PerMonth, true
 	case figure >= minAnnualFigure:

@@ -244,3 +244,25 @@ func TestExampleMemoryBudget(t *testing.T) {
 		t.Error("num_ctx 1024 must be refused: it truncates the auditor prompt")
 	}
 }
+
+// Pedro, 29/11/2026: one place decides which floor a job gets, for the
+// salary filter and for the salary expectation answers.
+func TestSalaryFloorFor(t *testing.T) {
+	f := SalaryFloor{Remote: map[string]float64{"USD": 72000}, Onsite: map[string]float64{"USD": 200000, "GBP": 70000}}
+	cases := []struct {
+		region, currency string
+		want             float64
+		ok               bool
+	}{
+		{"remote:United States", "USD", 72000, true},
+		{"onsite:San Francisco", "USD", 200000, true},
+		{"onsite:London", "GBP", 70000, true},
+		{"remote:Europe", "GBP", 0, false},
+		{"onsite:London", "CHF", 0, false},
+	}
+	for _, c := range cases {
+		if got, ok := f.For(c.region, c.currency); got != c.want || ok != c.ok {
+			t.Errorf("For(%q, %q) = %v %v, want %v %v", c.region, c.currency, got, ok, c.want, c.ok)
+		}
+	}
+}

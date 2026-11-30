@@ -151,10 +151,11 @@ func (a *App) Runner(ctx context.Context, dryRun bool) (*applicator.Runner, erro
 		Store: a.Store, CV: a.Config.CV, QA: a.Config.QA, App: e.Application, Browser: e.Browser,
 		ProfileDir: e.Paths.BrowserProfile, LogsDir: e.Paths.LogsDir, ResumesDir: e.Paths.ResumesDir, UploadDir: filepath.Join(e.Paths.ResumesDir, "upload"),
 		Location: a.Config.Rules.Freshness.Location(), FreshHours: a.Config.Rules.Freshness.IdealMaxAgeHours,
-		Human:      applicator.Human{MinKey: time.Duration(e.Application.KeystrokeMinMs) * time.Millisecond, MaxKey: time.Duration(e.Application.KeystrokeMaxMs) * time.Millisecond},
-		Fallback:   &applicator.FallbackAnswerer{LLM: model, CV: a.Config.CV, QA: a.Config.QA, Ontology: ont},
-		Writer:     &applicator.Writer{LLM: model, CV: a.Config.CV, Ontology: ont},
-		Summarizer: &applicator.Summarizer{LLM: model},
+		Human:       applicator.Human{MinKey: time.Duration(e.Application.KeystrokeMinMs) * time.Millisecond, MaxKey: time.Duration(e.Application.KeystrokeMaxMs) * time.Millisecond},
+		Fallback:    &applicator.FallbackAnswerer{LLM: model, CV: a.Config.CV, QA: a.Config.QA, Ontology: ont},
+		Writer:      &applicator.Writer{LLM: model, CV: a.Config.CV, Ontology: ont},
+		Summarizer:  &applicator.Summarizer{LLM: model},
+		SalaryFloor: a.Config.Rules.SalaryFloor,
 		CoverLetterPDF: func(ctx context.Context, body string) ([]byte, error) {
 			return a.Resume(model, ont).CoverLetterPDF(ctx, body)
 		},

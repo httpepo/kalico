@@ -78,3 +78,59 @@ func TestSalaryOfPosting(t *testing.T) {
 		t.Errorf("a number outside a salary label is not a salary: %+v", s)
 	}
 }
+
+func TestCurrencyIn(t *testing.T) {
+	cases := []struct {
+		text      string
+		countries []string
+		want      string
+	}{
+		{"Please share your expected annual gross base salary in GBP", nil, "GBP"},
+		{"Expected salary (£)", nil, "GBP"},
+		{"Pretensão salarial (R$)", nil, "BRL"},
+		{"Expected salary ($)", []string{"CA"}, "CAD"},
+		{"Expected salary in USD or EUR", nil, ""},
+		{"Expected salary in CHF", nil, "CHF"},
+		{"Expected salary in GBP (we pay in CHF)", nil, ""},
+		{"What is your salary expectation?", nil, ""},
+	}
+	for _, c := range cases {
+		got, ok := CurrencyIn(c.text, c.countries)
+		if got != c.want || ok != (c.want != "") {
+			t.Errorf("CurrencyIn(%q) = %q %v, want %q", c.text, got, ok, c.want)
+		}
+	}
+}
+
+func TestCountryCurrency(t *testing.T) {
+	for code, want := range map[string]string{"US": "USD", "GB": "GBP", "IE": "EUR", "PT": "EUR", "CA": "CAD", "BR": "BRL", "CH": ""} {
+		if got, ok := CountryCurrency(code); got != want || ok != (want != "") {
+			t.Errorf("CountryCurrency(%s) = %q %v, want %q", code, got, ok, want)
+		}
+	}
+}
+
+func TestPeriodIn(t *testing.T) {
+	cases := map[string]SalaryPeriod{
+		"Please share your expected annual gross base salary in GBP": PerYear,
+		"Monthly salary expectation in GBP":                          PerMonth,
+		"Expected hourly rate in USD":                                PerHour,
+		"Qual a sua pretensão salarial por mês?":                     PerMonth,
+		"What is your salary expectation?":                           PeriodUnknown,
+	}
+	for text, want := range cases {
+		got, ok := PeriodIn(text)
+		if got != want || ok != (want != PeriodUnknown) {
+			t.Errorf("PeriodIn(%q) = %v %v, want %v", text, got, ok, want)
+		}
+	}
+}
+
+func TestAnnualRange(t *testing.T) {
+	if lo, hi := (Salary{Currency: "GBP", Min: 4000, Max: 5000, Period: PerMonth}).AnnualRange(); lo != 48000 || hi != 60000 {
+		t.Errorf("monthly range = %v %v", lo, hi)
+	}
+	if lo, hi := (Salary{Currency: "GBP", Min: 100000, Period: PerYear}).AnnualRange(); lo != 100000 || hi != 0 {
+		t.Errorf("open range = %v %v", lo, hi)
+	}
+}

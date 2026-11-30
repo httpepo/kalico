@@ -76,6 +76,8 @@ type Runner struct {
 	// CoverLetterPDF lays a cover letter out as a PDF (resume.Builder); nil
 	// leaves cover letter file inputs empty.
 	CoverLetterPDF func(ctx context.Context, body string) ([]byte, error)
+	// SalaryFloor answers salary expectation questions (profile_rules.yaml).
+	SalaryFloor config.SalaryFloor
 }
 
 // Outcome reports one attempt.
@@ -515,11 +517,24 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job, notes
 	if err != nil {
 		return 0, job.StatusFailed, err.Error()
 	}
+	for i := range fields { // a salary range dropdown must show its options to be answered
+		if fields[i].Combobox && len(fields[i].Options) == 0 && Classify(fields[i]) == KindSalary {
+			fields[i].Options = ProbeOptions(ctx, page, fields[i])
+		}
+	}
+	salary := salaryContext{floor: r.SalaryFloor, job: j}
 	letter := sync.OnceValue(func() string { return r.Writer.Write(ctx, j).Body })
 	profile := &Profile{CV: r.CV, QA: r.QA, ResumePath: resume,
 		CoverLetter:     func(context.Context) (string, error) { return letter(), nil },
 		CoverLetterFile: func(ctx context.Context) (string, error) { return r.coverLetterFile(ctx, j, letter()) },
-		ResumeDOCX:      func(ctx context.Context) (string, error) { return r.wordResume(ctx, resume) }}
+		ResumeDOCX:      func(ctx context.Context) (string, error) { return r.wordResume(ctx, resume) },
+		Salary: func(f Field) (string, error) {
+			a, err := salary.answer(f)
+			if err == nil {
+				notes.SalarySent(a.Value, a.Workplace)
+			}
+			return a.Value, err
+		}}
 	answers, unknown, err := profile.Plan(ctx, fields)
 	if errors.Is(err, errWordOnly) {
 		return 0, job.StatusSkippedFormat, err.Error()
@@ -548,6 +563,9 @@ func (r *Runner) fillForm(ctx context.Context, page *rod.Page, j *job.Job, notes
 				fieldName(a.Field), textutil.Truncate(a.Value, 120), a.Confidence)
 		}
 		answers = append(answers, extra...)
+	}
+	if why := salary.guard(answers); why != "" {
+		return 0, job.StatusSkippedLowConfidence, why
 	}
 	warnEmptyOptionalFields(fields, answers, notes)
 	filled := 0
@@ -661,7 +679,12 @@ func (r *Runner) resolveUnknown(ctx context.Context, page *rod.Page, j *job.Job,
 			return nil, skip.Status, skip.Reason
 		}
 	}
-	ax := accessibleFields(page, unknown)
+	return r.modelAnswers(ctx, j, unknown, accessibleFields(page, unknown))
+}
+
+// modelAnswers asks the model for the unknown fields, described by ax, under
+// the confidence lock and the salary floor.
+func (r *Runner) modelAnswers(ctx context.Context, j *job.Job, unknown []Field, ax []AXField) ([]Answer, job.Status, string) {
 	llmAnswers, err := r.Fallback.Answer(ctx, j.Title, j.Company, ax)
 	if err != nil {
 		return nil, job.StatusSkippedLowConfidence, "unknown required fields and no model answer: " + err.Error()
@@ -677,6 +700,9 @@ func (r *Runner) resolveUnknown(ctx context.Context, page *rod.Page, j *job.Job,
 			return nil, job.StatusSkippedLowConfidence, fmt.Sprintf("%q answered with confidence %.2f (< %.2f)", ax[i].Name, a.Confidence, r.App.MinAnswerConfidence)
 		}
 		out = append(out, Answer{Field: f, Kind: KindUnknown, Value: a.Value, Source: "llm", Confidence: a.Confidence})
+	}
+	if why := (salaryContext{floor: r.SalaryFloor, job: j}).guard(out); why != "" {
+		return nil, job.StatusSkippedLowConfidence, why
 	}
 	return out, "", ""
 }
