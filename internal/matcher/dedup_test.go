@@ -104,3 +104,39 @@ func TestDedupKeepsTheNewestPostingOfARole(t *testing.T) {
 		t.Errorf("newest posting: %s, want NEW", g.Status)
 	}
 }
+
+// Seen on 29/11 (Proton): the same role posted in London (accepted by the
+// rules, already attempted) and in Paris (skipped by the rules, posted
+// later). The copy the rules accept stays, whatever the dates.
+func TestDedupPrefersTheCopyTheRulesAccept(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	store.Now = func() time.Time { return now }
+	add := func(id, location string, age time.Duration, status job.Status, reason string) *job.Job {
+		j := &job.Job{Posting: job.Posting{Source: "greenhouse", ATS: "greenhouse", ExternalID: id, CompanySlug: "proton",
+			Company: "Proton", Title: "Senior Mobile Product Engineer", Location: location,
+			Description: "Build Proton's privacy apps in Swift and Kotlin for millions of users.",
+			ApplyURL:    "https://job-boards.greenhouse.io/proton/jobs/" + id, PublishedAt: now.Add(-age)},
+			Status: status, Reason: reason}
+		if err := store.InsertJob(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	london := add("1", "London, United Kingdom", 80*time.Hour, job.StatusSkippedLowConfidence, `"Share a link to an app" answered with confidence 0.00`)
+	paris := add("2", "Paris, France", 50*time.Hour, job.StatusSkippedRules, "onsite: Paris, France is not an allowed city")
+	if _, err := Dedup(ctx, store, 7*24*time.Hour, 0.8); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := store.GetJob(ctx, london.ID); g.Status != job.StatusSkippedLowConfidence {
+		t.Errorf("London copy: %s of #%d, want it kept", g.Status, g.CanonicalID)
+	}
+	if g, _ := store.GetJob(ctx, paris.ID); g.Status != job.StatusSkippedRules || g.Reason != paris.Reason {
+		t.Errorf("Paris copy: %s %q, its rules decision must stay", g.Status, g.Reason)
+	}
+}
