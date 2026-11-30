@@ -37,6 +37,7 @@ const (
 	KindConsent       Kind = "consent"
 	KindSchool        Kind = "school"
 	KindHeardAbout    Kind = "heard_about"
+	KindSalary        Kind = "salary_expectation"
 )
 
 const greenhouseSchoolIDPrefix = "school--"
@@ -60,6 +61,8 @@ func Classify(f Field) Kind {
 		return KindConsent
 	case f.Tag == "textarea" && has("cover letter", "motivation letter"):
 		return KindCoverText
+	case isSalaryExpectation(f, t):
+		return KindSalary
 	case strings.HasPrefix(f.ElemID, greenhouseSchoolIDPrefix):
 		return KindSchool
 	case has("hear about", "heard about", "how did you find", "where did you find", "find out about", "learn about this",
@@ -111,7 +114,10 @@ type Answer struct {
 	Confidence float64
 }
 
-const sourceResume = "resume"
+const (
+	sourceResume      = "resume"
+	sourceCoverLetter = "cover_letter" // the PDF of the letter Kalico wrote
+)
 
 // errWordOnly: the resume input refuses PDF and no Word copy can be made.
 var errWordOnly = errors.New("the form only accepts Word resumes")
@@ -135,6 +141,12 @@ type Profile struct {
 	ResumeDOCX func(ctx context.Context) (string, error)
 	// CoverLetter writes a short, validated cover letter (LLM or template).
 	CoverLetter func(ctx context.Context) (string, error)
+	// CoverLetterFile lays the same letter out as a PDF in the upload
+	// directory, for cover letter file inputs.
+	CoverLetterFile func(ctx context.Context) (string, error)
+	// Salary answers salary expectation fields from salary_floor; an error
+	// (errSkip) ends the application.
+	Salary func(f Field) (string, error)
 }
 
 func (p *Profile) fromCV(k Kind) string {
@@ -226,7 +238,11 @@ func (p *Profile) Plan(ctx context.Context, fields []Field) (answers []Answer, u
 				continue
 			}
 		case KindCoverFile:
-			// attachments other than the resume are never filled
+			if p.CoverLetterFile != nil {
+				if path, err := p.CoverLetterFile(ctx); err == nil && add(path, sourceCoverLetter) {
+					continue
+				}
+			}
 		case KindEEO:
 			if (hasChoices(f) || f.Combobox) && add("decline", "eeo") {
 				continue
@@ -253,6 +269,22 @@ func (p *Profile) Plan(ctx context.Context, fields []Field) (answers []Answer, u
 				if add(letter, "generated") {
 					continue
 				}
+			}
+		case KindSalary:
+			if p.Salary != nil {
+				v, err := p.Salary(f)
+				switch {
+				case err != nil && !f.Required:
+					continue
+				case err != nil:
+					return nil, nil, err
+				case add(v, sourceSalaryFloor):
+					continue
+				}
+				return nil, nil, errSkip{Check{job.StatusSkippedLowConfidence, fmt.Sprintf("%q: the salary answer %q fits no option", fieldName(f), v)}}
+			}
+			if v, ok := p.QA.Lookup(question); ok && add(v, "qa") {
+				continue
 			}
 		case KindHeardAbout:
 			if hasChoices(f) && add(heardAboutChoice(f.Options), "heard_about") {
@@ -359,7 +391,7 @@ func hasChoices(f Field) bool {
 func RequiredFreeText(fields []Field, answers []Answer) int {
 	byQA := map[string]bool{}
 	for _, a := range answers {
-		if a.Source == "qa" {
+		if a.Source == "qa" || a.Source == sourceSalaryFloor {
 			byQA[a.Field.ID] = true
 		}
 	}

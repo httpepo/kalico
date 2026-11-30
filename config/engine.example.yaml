@@ -122,6 +122,10 @@ matching:
   # e-mail); unzip and copy skills_en.csv here. `onboard` reports it.
   esco_skills_csv: "data/esco/skills_en.csv"
 
+resume:
+  # Skills: exactly the master CV skills the job asks for, however many.
+  max_projects: 3     # master CV projects per resume, the closest to the job first
+
 application:
   max_per_day: 20
   min_interval_minutes: 20

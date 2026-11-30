@@ -88,6 +88,7 @@
     const body = { ...values };
     for (const id of ['first_name', 'last_name', 'email', 'phone', 'question_1', 'question_7']) body[id] = document.getElementById(id).value;
     body.resume = (document.getElementById('resume').files[0] || {}).name || '';
+    body.cover_letter = (document.getElementById('cover_letter').files[0] || {}).name || '';
     const missing = ['first_name', 'last_name', 'email', 'phone', 'country', 'candidate-location', 'question_2', 'question_3',
       'question_4', 'question_5', 'question_6', 'question_7', 'resume'].filter(k => !body[k]);
     if (missing.length) { document.getElementById('errors').textContent = 'This field is required: ' + missing.join(', '); return; }

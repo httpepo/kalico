@@ -168,6 +168,7 @@ func DuplicateGroups(jobs []*job.Job, threshold float64) [][]*job.Job {
 const (
 	rankPipeline = 1000
 	rankATSCopy  = 100
+	rankAccepted = 50
 	rankNew      = 10
 	rankChannel  = 1
 )
@@ -175,8 +176,9 @@ const (
 // canonicalRank orders group members: jobs already in the application
 // pipeline first, then the copies collected from the employer's own ATS
 // (their date and rules decision are the reference: job boards re-date
-// postings and some forbid replacing their link), then NEW, then a direct
-// application channel (documentation §3, stage 1).
+// postings and some forbid replacing their link), then the copies the rules
+// accept (a role posted in London and Paris keeps the allowed city), then NEW,
+// then a direct application channel (documentation §3, stage 1).
 func canonicalRank(j *job.Job) int {
 	rank := 0
 	switch j.Status {
@@ -184,6 +186,9 @@ func canonicalRank(j *job.Job) int {
 		rank += rankPipeline
 	case job.StatusNew:
 		rank += rankNew
+	}
+	if j.Status != job.StatusSkippedRules {
+		rank += rankAccepted
 	}
 	if j.ATS != "" && j.Source == j.ATS {
 		rank += rankATSCopy

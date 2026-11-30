@@ -213,7 +213,6 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		}
 		failures = 0
 		res.Audited++
-		audit, _ := json.Marshal(v)
 		status := StatusFor(v.Category)
 		reason := orEmpty(v.Overridden, v.Summary)
 		if status == job.StatusReviewGeo && m.appliesDespiteGeo(c.job) {
@@ -221,11 +220,13 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		}
 		path := ""
 		if status == job.StatusQueued {
+			v.ResumeNotes = nil // a reused audit keeps no notes of an earlier resume
 			if path, err = m.Resume.Build(ctx, c.job, v); err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("resume #%d: %v", c.job.ID, err))
 				status, reason = job.StatusNew, "resume failed: "+err.Error()
 			}
 		}
+		audit, _ := json.Marshal(v) // after the resume: it adds its tailoring notes
 		if err := m.Store.SaveMatch(ctx, c.job.ID, db.MatchResult{Status: status, Reason: textutil.Truncate(reason, 500),
 			Score: c.score, AuditCategory: v.Category, AuditJSON: string(audit), ResumePath: path}); err != nil {
 			return res, err

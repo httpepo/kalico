@@ -33,6 +33,9 @@ type Verdict struct {
 	Tversky    float64  `json:"tversky"`
 	Coverage   float64  `json:"coverage"`
 	Missing    []string `json:"missing_requirements,omitempty"`
+	// ResumeNotes are the tailoring corrections of the resume built for the
+	// job (resume.Builder), shown in the application report.
+	ResumeNotes []string `json:"resume_notes,omitempty"`
 }
 
 var verdictSchema = json.RawMessage(`{

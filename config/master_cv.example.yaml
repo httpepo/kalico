@@ -67,6 +67,18 @@ education:
     degree: "B.Sc. in Computer Science"
     end: "2018"
 
+# Optional: published apps and side projects. Each resume shows the
+# resume.max_projects (engine.yaml, default 3) that share the most skills with
+# the job, with the store link and the one line written here.
+projects:
+  - name: "<App name>"
+    role: "Developer"                  # or "Contributor"
+    platforms: ["iOS", "watchOS"]
+    url: "https://apps.apple.com/app/<id>"
+    start: "2025"
+    summary: "<What the app does, in one line>"
+    skills: ["SwiftUI"]
+
 # Optional, printed as written (one line each).
 awards:
   - "Hackathon winner, <event> 2025"

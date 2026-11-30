@@ -125,16 +125,12 @@ func (e *Engine) place(ctx context.Context, p *job.Posting, d Decision) Decision
 // salary rejects a posting whose annual pay floor is below salary_floor for
 // its currency and workplace; postings without a readable salary pass.
 func (e *Engine) salary(p *job.Posting, region string) string {
-	floors := e.Rules.SalaryFloor.Onsite
-	if strings.HasPrefix(region, "remote") {
-		floors = e.Rules.SalaryFloor.Remote
-	}
 	s, ok := job.SalaryOf(p)
 	if !ok {
 		return ""
 	}
-	floor, ok := floors[s.Currency]
-	if !ok || floor <= 0 {
+	floor, ok := e.Rules.SalaryFloor.For(region, s.Currency)
+	if !ok {
 		return ""
 	}
 	if got := s.AnnualLowerBound(); got < floor {

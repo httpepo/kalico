@@ -22,6 +22,7 @@ type MasterCV struct {
 	Volunteering   []Volunteer  `yaml:"volunteering"` // leadership and volunteer roles
 	Languages      []Language   `yaml:"languages"`
 	Certifications []string     `yaml:"certifications"`
+	Projects       []Project    `yaml:"projects"` // published apps and side projects
 	// Version is the SHA-256 of the master_cv.yaml bytes this CV was loaded
 	// from: a new version reevaluates the jobs rejected for missing skills.
 	Version string `yaml:"-"`
@@ -113,6 +114,19 @@ type Volunteer struct {
 	End          string `yaml:"end"`
 }
 
+// Project is a published app or side project, printed with its store link
+// and the one line written here.
+type Project struct {
+	Name      string   `yaml:"name"`
+	Role      string   `yaml:"role"` // "Developer", "Contributor"...
+	Platforms []string `yaml:"platforms"`
+	URL       string   `yaml:"url"`
+	Start     string   `yaml:"start"`
+	End       string   `yaml:"end"`
+	Summary   string   `yaml:"summary"`
+	Skills    []string `yaml:"skills"`
+}
+
 // Language is a spoken language and level.
 type Language struct {
 	Name  string `yaml:"name"`
@@ -189,6 +203,14 @@ func (cv *MasterCV) validate() error {
 			v.addf("skill %q is listed twice", s.Name)
 		}
 		seen[key] = true
+	}
+	for i, p := range cv.Projects {
+		if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Summary) == "" {
+			v.addf("projects[%d] needs name and summary", i)
+		}
+		if p.URL != "" && !strings.HasPrefix(p.URL, "https://") {
+			v.addf("projects[%d].url must start with https://", i)
+		}
 	}
 	for i, e := range cv.Experience {
 		if e.Company == "" || e.Title == "" {

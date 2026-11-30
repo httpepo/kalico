@@ -213,8 +213,8 @@ func element(page *rod.Page, id string) (*rod.Element, error) {
 var errUploadRefused = errors.New("upload refused")
 
 func uploadablePath(a Answer, dir string) (string, error) {
-	if a.Source != sourceResume {
-		return "", fmt.Errorf("%w: only the resume is uploaded, not %q (source %s)", errUploadRefused, a.Value, a.Source)
+	if a.Source != sourceResume && a.Source != sourceCoverLetter {
+		return "", fmt.Errorf("%w: only the resume and the cover letter are uploaded, not %q (source %s)", errUploadRefused, a.Value, a.Source)
 	}
 	path, err := pathInside(dir, a.Value)
 	if err != nil {

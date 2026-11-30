@@ -542,3 +542,48 @@ func TestLoadESCOSynonymsOnly(t *testing.T) {
 		t.Errorf("umbrella labels matched skills: %v", got)
 	}
 }
+
+// noteResume records a tailoring note in the verdict, as resume.Builder does.
+type noteResume struct{ fakeResume }
+
+func (n *noteResume) Build(ctx context.Context, j *job.Job, v *Verdict) (string, error) {
+	if v != nil {
+		v.ResumeNotes = append(v.ResumeNotes, "the job asks for Rust, which master_cv.yaml does not list")
+	}
+	return n.fakeResume.Build(ctx, j, v)
+}
+
+// The tailoring notes reach the stored audit, so the application report can
+// list them (the audit is saved after the resume is built).
+func TestTailoringNotesAreStoredWithTheAudit(t *testing.T) {
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(t.TempDir(), "jobs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	store.Now = func() time.Time { return now }
+	rules, err := config.LoadProfileRules(filepath.Join("..", "..", "config", "profile_rules.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &job.Job{Posting: job.Posting{Source: "greenhouse", ExternalID: "n", Company: "Co", Title: "Senior iOS Engineer",
+		Requirements: "- Swift, SwiftUI", Description: "Swift iOS app. - Swift, SwiftUI", PublishedAt: now.Add(-time.Hour),
+		ApplyURL: "https://boards.greenhouse.io/embed/job_app?for=co&token=1"}, Status: job.StatusNew}
+	if err := store.InsertJob(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	llm := &fakeLLM{verdicts: map[string]Verdict{"Senior iOS Engineer": {Category: AltaAderencia, Confidence: 0.95, EvidenceSkills: []string{"Swift"}}}}
+	eng, _ := config.LoadEngine(filepath.Join(t.TempDir(), "none.yaml"))
+	m := &Matcher{Store: store, CV: testCV(), Rules: rules, Settings: eng.Matching, Application: eng.Application,
+		LLM: llm, EmbedModel: "test", Resume: &noteResume{}}
+	if _, err := m.Run(ctx, 20); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := store.GetJob(ctx, j.ID)
+	var v Verdict
+	if err := json.Unmarshal([]byte(got.AuditJSON), &v); err != nil || len(v.ResumeNotes) != 1 || !strings.Contains(v.ResumeNotes[0], "Rust") {
+		t.Errorf("stored audit = %s (%v)", got.AuditJSON, err)
+	}
+}
