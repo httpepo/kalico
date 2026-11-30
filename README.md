@@ -223,6 +223,12 @@ A `FAILED` job is fixed and sent again, never dropped:
   the copy fails, the reason of the job says so (`resume not kept: …`). A resume missing or
   unusable at pre-flight is `FAILED` as well, before any browser or e-mail (no attempt, no
   circuit-breaker failure).
+- **No resume from another CV is sent.** Right before sending, a resume not compiled from the
+  `master_cv.yaml` in use (its content hash, kept with the resume's tailoring notes in the job's
+  audit) is compiled again, and the report shows the notes of the new one. When that fails, or
+  while the daemon still runs an older configuration, the job stays `QUEUED`, left alone for the
+  rest of the day or until the daemon restarts, and is never sent with the old resume. A dry run
+  leaves the resume as it is.
 - **`status` lists them** with their reason and how many times they were requeued.
 - **`requeue <id>...` sends them again** once the cause is fixed. It checks a `FAILED`
   job again against the current `profile_rules.yaml` and negative gate —

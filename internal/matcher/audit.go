@@ -36,6 +36,9 @@ type Verdict struct {
 	// ResumeNotes are the tailoring corrections of the resume built for the
 	// job (resume.Builder), shown in the application report.
 	ResumeNotes []string `json:"resume_notes,omitempty"`
+	// ResumeCV is the master_cv.yaml version (MasterCV.Version) that resume
+	// was compiled from.
+	ResumeCV string `json:"resume_cv,omitempty"`
 }
 
 var verdictSchema = json.RawMessage(`{

@@ -263,6 +263,14 @@ func (s *Store) SaveMatch(ctx context.Context, id int64, m MatchResult) error {
 	return err
 }
 
+// SetResume stores the resume a job is sent with and the audit that holds its
+// tailoring notes, without changing its status.
+func (s *Store) SetResume(ctx context.Context, id int64, path, auditJSON string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET resume_path = ?, audit_json = ?, updated_at = ? WHERE id = ?`,
+		path, auditJSON, s.Now().Unix(), id)
+	return err
+}
+
 // SetScore stores the ranking score of a job without changing its status.
 func (s *Store) SetScore(ctx context.Context, id int64, score float64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET score = ?, updated_at = ? WHERE id = ?`, score, s.Now().Unix(), id)

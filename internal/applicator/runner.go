@@ -25,6 +25,7 @@ import (
 	"github.com/httpepo/kalico/internal/db"
 	"github.com/httpepo/kalico/internal/job"
 	"github.com/httpepo/kalico/internal/mail"
+	"github.com/httpepo/kalico/internal/matcher"
 	"github.com/httpepo/kalico/internal/textutil"
 )
 
@@ -52,6 +53,7 @@ type Runner struct {
 	Mail       Mailbox // nil when the mailbox is not configured
 	Fallback   *FallbackAnswerer
 	Writer     *Writer
+	Resume     matcher.ResumeBuilder // compiles again a resume older than master_cv.yaml
 	Log        *slog.Logger
 	DryRun     bool
 	// GreenhouseAPI is the job board API base (tests point it elsewhere).
@@ -136,6 +138,14 @@ func (r *Runner) Apply(ctx context.Context, j *job.Job) Outcome {
 	if ch.Name == job.ATSGreenhouse && !ch.Ref.EU { // the public API only serves US-hosted boards
 		if c := r.greenhousePrecheck(ctx, ch.Ref, r.QA.For(j.Company)); !c.OK() {
 			return finish(c.Status, c.Reason)
+		}
+	}
+	if !r.DryRun && outdatedResume(j, r.CV) {
+		if r.changed() {
+			return finish("", "resume from another master_cv.yaml: the daemon restarts with the new configuration first")
+		}
+		if err := r.compileResumeAgain(ctx, j); err != nil {
+			return finish("", textutil.Truncate("resume from another master_cv.yaml, not compiled again: "+err.Error(), 500))
 		}
 	}
 	var appID int64
@@ -224,6 +234,31 @@ func (r *Runner) alert(ctx context.Context, key, msg string) {
 	}
 	defer f.Close()
 	fmt.Fprintf(f, "%s %s\n", r.now().Format(time.RFC3339), msg)
+}
+
+// compileResumeAgain replaces a resume compiled from another master_cv.yaml,
+// and keeps in the job's audit the version and tailoring notes of the new
+// one only.
+func (r *Runner) compileResumeAgain(ctx context.Context, j *job.Job) error {
+	v := verdictOf(j.AuditJSON)
+	if r.Resume == nil || v == nil {
+		return errors.New("no resume builder or no audit")
+	}
+	v.ResumeNotes = nil
+	path, err := r.Resume.Build(ctx, j, v)
+	if err != nil {
+		return err
+	}
+	audit, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := r.Store.SetResume(ctx, j.ID, path, string(audit)); err != nil {
+		return err
+	}
+	j.ResumePath, j.AuditJSON = path, string(audit)
+	r.log().Info("resume compiled again: master_cv.yaml version changed", "job", j.ID, "resume", path)
+	return nil
 }
 
 // greenhousePrecheck reads the job's questions from the public API before

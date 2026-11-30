@@ -158,6 +158,7 @@ func (a *App) Runner(ctx context.Context, dryRun bool) (*applicator.Runner, erro
 		Human:       applicator.Human{MinKey: time.Duration(e.Application.KeystrokeMinMs) * time.Millisecond, MaxKey: time.Duration(e.Application.KeystrokeMaxMs) * time.Millisecond},
 		Fallback:    &applicator.FallbackAnswerer{LLM: model, CV: a.Config.CV, QA: a.Config.QA, Ontology: ont},
 		Writer:      &applicator.Writer{LLM: model, CV: a.Config.CV, Ontology: ont},
+		Resume:      a.Resume(model, ont),
 		Summarizer:  &applicator.Summarizer{LLM: model},
 		SalaryFloor: a.Config.Rules.SalaryFloor,
 		CoverLetterPDF: func(ctx context.Context, body string) ([]byte, error) {

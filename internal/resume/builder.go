@@ -133,6 +133,7 @@ func (b *Builder) Build(ctx context.Context, j *job.Job, v *matcher.Verdict) (st
 	}
 	if v != nil {
 		v.ResumeNotes = append(v.ResumeNotes, notes...)
+		v.ResumeCV = b.CV.Version
 	}
 	if err := os.MkdirAll(b.OutDir, 0o755); err != nil {
 		return "", err
