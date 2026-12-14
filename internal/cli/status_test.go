@@ -211,15 +211,13 @@ func TestStatusJSONOnEmptyDatabase(t *testing.T) {
 	if r["schema"] != float64(1) {
 		t.Errorf("schema = %v, want 1", r["schema"])
 	}
-	for _, key := range []string{"queue", "review", "failed", "applications", "sources", "breakers"} {
+	for _, key := range []string{"counts", "queue", "review", "failed", "applications", "sources", "breakers"} {
 		if list, ok := r[key].([]any); !ok || len(list) != 0 {
 			t.Errorf("%s = %#v, want an empty list", key, r[key])
 		}
 	}
-	for _, key := range []string{"counts", "boards"} {
-		if m, ok := r[key].(map[string]any); !ok || len(m) != 0 {
-			t.Errorf("%s = %#v, want an empty object", key, r[key])
-		}
+	if m, ok := r["boards"].(map[string]any); !ok || len(m) != 0 {
+		t.Errorf("boards = %#v, want an empty object", r["boards"])
 	}
 }
 

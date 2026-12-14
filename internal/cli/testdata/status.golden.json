@@ -8,16 +8,40 @@
     "submitted": 1,
     "max_per_day": 20
   },
-  "counts": {
-    "CONFIRMED": 1,
-    "FAILED": 2,
-    "GAP_PARTIAL": 1,
-    "QUEUED": 3,
-    "REJECTED": 1,
-    "REVIEW_GEO": 1,
-    "SKIPPED_RULES": 1,
-    "SUBMITTED": 2
-  },
+  "counts": [
+    {
+      "status": "QUEUED",
+      "count": 3
+    },
+    {
+      "status": "SUBMITTED",
+      "count": 2
+    },
+    {
+      "status": "CONFIRMED",
+      "count": 1
+    },
+    {
+      "status": "REVIEW_GEO",
+      "count": 1
+    },
+    {
+      "status": "GAP_PARTIAL",
+      "count": 1
+    },
+    {
+      "status": "REJECTED",
+      "count": 1
+    },
+    {
+      "status": "SKIPPED_RULES",
+      "count": 1
+    },
+    {
+      "status": "FAILED",
+      "count": 2
+    }
+  ],
   "queue": [
     {
       "id": 1,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -104,8 +105,8 @@ type statusReport struct {
 	Timezone     string              `json:"timezone"`
 	PausedSince  *time.Time          `json:"paused_since"` // null while applying (job-engine pause)
 	Quota        statusQuota         `json:"quota"`
-	Counts       map[job.Status]int  `json:"counts"`
-	Queue        []statusJob         `json:"queue"` // next first
+	Counts       []statusCount       `json:"counts"` // display order, no zero counts
+	Queue        []statusJob         `json:"queue"`  // next first
 	Review       []statusJob         `json:"review"`
 	Failed       []failedJob         `json:"failed"`
 	Applications []statusApplication `json:"applications"` // newest first, up to --limit
@@ -203,9 +204,11 @@ func buildStatus(ctx context.Context, a *app.App, limit int) (*statusReport, err
 		since = in(since)
 		r.PausedSince = &since
 	}
-	if r.Counts, err = a.Store.CountByStatus(ctx); err != nil {
+	counts, err := a.Store.CountByStatus(ctx)
+	if err != nil {
 		return nil, err
 	}
+	r.Counts = orderedCounts(counts)
 
 	summary := func(j *job.Job) statusJob {
 		return statusJob{ID: j.ID, Status: j.Status, Company: j.Company, Title: j.Title, Score: j.Score, Region: j.Region,
@@ -398,25 +401,38 @@ func upTo[T any](rows []T, n int) []T {
 	return rows
 }
 
-func formatCounts(counts map[job.Status]int) string {
-	var parts []string
-	seen := map[job.Status]bool{}
+// statusCount is the number of jobs in one status.
+type statusCount struct {
+	Status job.Status `json:"status"`
+	Count  int        `json:"count"`
+}
+
+// orderedCounts lists the non-zero counts in statusOrder, then the statuses
+// it lacks by name.
+func orderedCounts(counts map[job.Status]int) []statusCount {
+	out := []statusCount{}
 	for _, st := range statusOrder {
-		seen[st] = true
 		if n := counts[st]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d", st, n))
+			out = append(out, statusCount{st, n})
 		}
 	}
-	var extra []string
+	var extra []statusCount
 	for st, n := range counts {
-		if !seen[st] && n > 0 {
-			extra = append(extra, fmt.Sprintf("%s %d", st, n))
+		if n > 0 && !slices.Contains(statusOrder, st) {
+			extra = append(extra, statusCount{st, n})
 		}
 	}
-	sort.Strings(extra)
-	parts = append(parts, extra...)
-	if len(parts) == 0 {
+	slices.SortFunc(extra, func(a, b statusCount) int { return strings.Compare(string(a.Status), string(b.Status)) })
+	return append(out, extra...)
+}
+
+func formatCounts(counts []statusCount) string {
+	if len(counts) == 0 {
 		return "no jobs yet"
+	}
+	parts := make([]string, len(counts))
+	for i, c := range counts {
+		parts[i] = fmt.Sprintf("%s %d", c.Status, c.Count)
 	}
 	return strings.Join(parts, " · ")
 }
