@@ -92,16 +92,10 @@ func matchOnce(cmd *cobra.Command, g *globals, limit int) error {
 		printf(cmd, "warnings:\n  %s\n", strings.Join(res.Errors, "\n  "))
 	}
 	alertReview(cmd, a, res.ReviewIDs)
-	if budget := a.Engine().LLM.MemoryBudgetGB; budget > 0 && res.Audited+res.Ranked > 0 {
-		if f, ferr := a.LLM().MeasureFootprint(cmd.Context(), budget); ferr == nil && len(f.Models) > 0 {
-			switch {
-			case len(f.OnCPU) > 0:
-				printf(cmd, "memory: %.1f GB, but %s — see `job-engine onboard`\n", f.TotalGB, strings.Join(f.OnCPU, ", "))
-			case f.Over:
-				printf(cmd, "memory: %.1f GB, above the %.0f GB budget (llm.memory_budget_gb)\n", f.TotalGB, budget)
-			default:
-				printf(cmd, "memory: %.1f GB of %.0f GB, 100%% in fast memory\n", f.TotalGB, budget)
-			}
+	if res.Audited+res.Ranked > 0 {
+		if mem, merr := a.LLM().Memory(cmd.Context()); merr == nil && mem.CeilingBytes > 0 {
+			printf(cmd, "memory: oMLX holds %.1f GB of its %.1f GB ceiling\n",
+				float64(mem.UsedBytes)/(1<<30), float64(mem.CeilingBytes)/(1<<30))
 		}
 	}
 	return err

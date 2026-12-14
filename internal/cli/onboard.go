@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,20 +23,19 @@ import (
 )
 
 func newOnboardCmd(g *globals) *cobra.Command {
-	var pull, checkMail bool
+	var checkMail bool
 	cmd := &cobra.Command{
 		Use:   "onboard",
 		Short: "Prepare the local environment (configs, database, dependencies)",
 		Long: `Creates the data/ directories, copies the config/*.example.yaml files that do not
 exist yet, validates every configuration file, initializes the SQLite database
-and checks the external dependencies (Google Chrome, typst, pdftotext, Ollama
+and checks the external dependencies (Google Chrome, typst, pdftotext, oMLX
 and its models, the mailbox). Safe to run again at any time.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runOnboard(cmd, g, pull, checkMail)
+			return runOnboard(cmd, g, checkMail)
 		},
 	}
-	cmd.Flags().BoolVar(&pull, "pull-models", false, "download missing Ollama models")
 	cmd.Flags().BoolVar(&checkMail, "check-mail", false, "log in to the IMAP mailbox to verify the credentials")
 	return cmd
 }
@@ -51,7 +52,7 @@ func (c *checklist) bad(format string, args ...any) {
 }
 func (c *checklist) info(format string, args ...any) { printf(c.cmd, "  • "+format+"\n", args...) }
 
-func runOnboard(cmd *cobra.Command, g *globals, pull, checkMail bool) error {
+func runOnboard(cmd *cobra.Command, g *globals, checkMail bool) error {
 	ctx := cmd.Context()
 	c := &checklist{cmd: cmd}
 	dir := g.configDir
@@ -133,53 +134,38 @@ func runOnboard(cmd *cobra.Command, g *globals, pull, checkMail bool) error {
 		c.info("no local Chrome found: go-rod will download Chromium on first use (or install Google Chrome)")
 	}
 
-	printf(cmd, "\nLocal AI (Ollama at %s)\n", eng.LLM.BaseURL)
-	client := llm.New(eng.LLM.BaseURL, eng.LLM.ChatModel, eng.LLM.EmbeddingModel, eng.LLM.RerankerURL, 10*time.Second)
+	printf(cmd, "\nLocal AI (oMLX at %s)\n", eng.LLM.BaseURL)
+	client := llm.New(eng.LLM.BaseURL, eng.LLM.ChatModel, eng.LLM.EmbeddingModel, eng.LLM.RerankerModel, 10*time.Minute)
+	client.APIKey = eng.LLM.APIKey
 	models, err := client.Models(ctx)
-	if err != nil {
-		c.bad("Ollama not reachable: %v (brew install ollama && ollama serve)", err)
-	} else {
-		if v, err := client.Version(ctx); err == nil {
-			if llm.VersionAtLeast(v, "0.40") {
-				c.ok("Ollama %s (MLX/Metal on Apple Silicon)", v)
-			} else {
-				c.bad("Ollama %s is older than 0.40 (documentation §4): brew upgrade ollama", v)
-			}
-		}
+	var apiErr *llm.APIError
+	switch {
+	case errors.As(err, &apiErr):
+		c.bad("oMLX refused the request: %v", err)
+	case err != nil:
+		c.bad("oMLX not reachable: %v (open oMLX.app, or brew install jundot/omlx/omlx)", err)
+	default:
 		ready := true
-		for _, m := range []string{eng.LLM.ChatModel, eng.LLM.EmbeddingModel} {
+		for _, m := range []string{eng.LLM.ChatModel, eng.LLM.EmbeddingModel, eng.LLM.RerankerModel} {
 			switch {
-			case llm.HasModel(models, m):
+			case m == "":
+			case slices.Contains(models, m):
 				c.ok("model %s", m)
-			case pull:
-				printf(cmd, "    pulling %s (this can take a while)...\n", m)
-				long := llm.New(eng.LLM.BaseURL, m, m, "", 2*time.Hour)
-				if err := long.Pull(ctx, m); err != nil {
-					c.bad("pull %s: %v", m, err)
-					ready = false
-				} else {
-					c.ok("model %s pulled", m)
-				}
 			default:
-				c.bad("model %s missing: ollama pull %s (or rerun with --pull-models)", m, m)
+				c.bad("model %s missing: download it in oMLX (%s/admin)", m, eng.LLM.BaseURL)
 				ready = false
 			}
 		}
-		if budget := eng.LLM.MemoryBudgetGB; ready && budget > 0 {
-			printf(cmd, "    loading both models to measure their memory (%d-token context)...\n", eng.LLM.NumCtx)
-			warm := llm.New(eng.LLM.BaseURL, eng.LLM.ChatModel, eng.LLM.EmbeddingModel, "", 10*time.Minute)
-			warm.NumCtx, warm.KeepAlive = eng.LLM.NumCtx, eng.LLM.KeepAlive
-			if err := warm.Warm(ctx); err != nil {
+		if ready {
+			printf(cmd, "    loading the models to read their memory...\n")
+			if err := client.Warm(ctx); err != nil {
 				c.bad("could not load the models: %v", err)
-			} else if f, err := warm.MeasureFootprint(ctx, budget); err != nil {
-				c.bad("could not read the loaded models (/api/ps): %v", err)
+			} else if mem, err := client.Memory(ctx); err != nil {
+				c.info("no memory report (GET /v1/models/status is an oMLX extension): %v", err)
 			} else {
-				reportFootprint(c, f, budget)
+				reportMemory(c, mem, eng.LLM)
 			}
 		}
-	}
-	if eng.LLM.RerankerURL != "" {
-		c.info("reranker configured at %s", eng.LLM.RerankerURL)
 	}
 
 	printf(cmd, "\nMailbox\n")
@@ -211,20 +197,25 @@ func runOnboard(cmd *cobra.Command, g *globals, pull, checkMail bool) error {
 	return nil
 }
 
-// reportFootprint prints the memory check of documentation §4: every layer
-// in fast (unified) memory, and the total within llm.memory_budget_gb.
-func reportFootprint(c *checklist, f llm.Footprint, budget float64) {
-	for _, m := range f.Models {
-		c.info("%s: %.1f GB, %.0f%% in fast memory", m.Name, float64(m.Size)/(1<<30), 100*m.GPUShare())
+// minContext is the context window the auditor prompt needs: the CV and the
+// posting take about 5k tokens, plus room for the answer.
+const minContext = 8192
+
+// reportMemory prints what the engine's models take in oMLX against its
+// memory ceiling, and flags a chat context window too small for the auditor.
+func reportMemory(c *checklist, mem llm.Memory, l config.LLM) {
+	for _, m := range mem.Models {
+		if m.ID != l.ChatModel && m.ID != l.EmbeddingModel && m.ID != l.RerankerModel {
+			continue
+		}
+		c.info("%s: %.1f GB, %d-token context", m.ID, float64(m.Bytes)/(1<<30), m.ContextWindow)
+		if m.ID == l.ChatModel && m.ContextWindow > 0 && m.ContextWindow < minContext {
+			c.bad("%s has a %d-token context window and the auditor prompt needs %d: raise it in the oMLX model settings",
+				m.ID, m.ContextWindow, minContext)
+		}
 	}
-	switch {
-	case len(f.OnCPU) > 0:
-		c.bad("%s: part of the model runs on the CPU, which slows it down drastically (§4); use a smaller chat model or a lower llm.num_ctx",
-			strings.Join(f.OnCPU, ", "))
-	case f.Over:
-		c.bad("the models take %.1f GB, above llm.memory_budget_gb (%.0f GB); use a smaller chat model or a lower llm.num_ctx", f.TotalGB, budget)
-	default:
-		c.ok("models take %.1f GB of the %.0f GB budget, 100%% in fast memory", f.TotalGB, budget)
+	if mem.CeilingBytes > 0 {
+		c.ok("oMLX holds %.1f GB of its %.1f GB memory ceiling", float64(mem.UsedBytes)/(1<<30), float64(mem.CeilingBytes)/(1<<30))
 	}
 }
 

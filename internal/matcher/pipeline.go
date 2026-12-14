@@ -207,7 +207,7 @@ func (m *Matcher) Run(ctx context.Context, limit int) (Result, error) {
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("audit #%d: %v", c.job.ID, err))
 			if failures++; failures >= 2 {
-				return res, fmt.Errorf("auditor failing repeatedly (is Ollama running with %s?): %w", "the chat model", err)
+				return res, fmt.Errorf("auditor failing repeatedly (is oMLX running with %s?): %w", "the chat model", err)
 			}
 			continue
 		}

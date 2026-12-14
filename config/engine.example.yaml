@@ -63,22 +63,24 @@ sources:
     max_pages_per_pattern: 3
 
 llm:
-  base_url: "http://localhost:11434"
-  embedding_model: "qwen3-embedding:0.6b"   # or bge-m3 (~1.5 GB)
-  # Documentation §4: qwen3:8b / phi4-mini for 8–16 GB of memory,
-  # qwen3:14b / gemma3:12b from 24 GB. With a 16 GB budget, qwen3:8b
-  # (~6 GB) + embeddings leave room for the optional reranker (2–4 GB).
-  chat_model: "qwen3:8b"
-  # Optional cross-encoder (stage 4): llama.cpp `llama-server --reranking`
-  # with bge-reranker-v2-m3. Empty = skip reranking.
-  reranker_url: ""
+  # oMLX (oMLX.app, or brew install jundot/omlx/omlx) serves the models on
+  # Apple Silicon through the OpenAI API. Download them on its admin page
+  # (http://127.0.0.1:8000/admin). oMLX sets the context window (the auditor
+  # prompt needs ~5k tokens) and limits the memory its models take; `onboard`
+  # reports both.
+  base_url: "http://127.0.0.1:8000"
+  # With 24 GB of memory: gemma-4-26b-a4b-it-4bit (15.3 GB) or
+  # gpt-oss-20b-MXFP4-Q8 (12.1 GB). Pick a smaller model with 16 GB.
+  chat_model: "gemma-4-26b-a4b-it-4bit"
+  embedding_model: "Qwen3-Embedding-0.6B-8bit"   # 0.6 GB; or bge-m3
+  # Optional cross-encoder (stage 4) served by the same oMLX, such as
+  # bge-reranker-v2-m3. Empty = skip reranking.
+  reranker_model: ""
   timeout_seconds: 300
-  num_ctx: 8192                 # chat context; the auditor prompt needs ~4–5k tokens
-  keep_alive: "5m"              # models leave memory 5 min after the last request
-  # Memory the Ollama models may take, in GB (0 = no check). `onboard` loads
-  # them and checks the total and that 100% sits in fast memory (§4 golden
-  # rule); `match` repeats the check after each run.
-  memory_budget_gb: 16
+  # The oMLX API key is never stored here: export JOB_ENGINE_LLM_API_KEY or,
+  # better (works under launchd), keep it in the macOS Keychain:
+  #   security add-generic-password -s job-engine-llm -a engine -w
+  api_key_command: ""   # "security find-generic-password -s job-engine-llm -w"
 
 mail:
   # Dedicated mailbox for the engine (never your personal inbox). Use an app
