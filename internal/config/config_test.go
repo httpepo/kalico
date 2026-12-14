@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -44,10 +45,10 @@ func TestMissingEngineFileUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Paths.Database != "data/jobs.db" || e.Application.CooldownDays != 120 || e.LLM.ChatModel != "qwen3:8b" {
+	if e.Paths.Database != "data/jobs.db" || e.Application.CooldownDays != 120 || e.LLM.ChatModel != "gemma-4-26b-a4b-it-4bit" {
 		t.Errorf("defaults: %+v %+v", e.Paths, e.Application)
 	}
-	if e.LLM.NumCtx != 8192 || e.LLM.KeepAlive != "5m" || e.LLM.MemoryBudgetGB != 0 {
+	if e.LLM.BaseURL != "http://127.0.0.1:8000" || e.LLM.EmbeddingModel != "Qwen3-Embedding-0.6B-8bit" || e.LLM.APIKeyEnv != "JOB_ENGINE_LLM_API_KEY" {
 		t.Errorf("llm defaults: %+v", e.LLM)
 	}
 }
@@ -295,18 +296,45 @@ func TestCooldownBelowDocumentedMinimumFails(t *testing.T) {
 	}
 }
 
-func TestExampleMemoryBudget(t *testing.T) {
+func TestExampleLLMIsOMLX(t *testing.T) {
 	e, err := LoadEngine(filepath.Join(exampleDir, "engine.example.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.LLM.MemoryBudgetGB != 16 || e.LLM.ChatModel != "qwen3:8b" || e.LLM.NumCtx != 8192 {
+	if e.LLM.BaseURL != "http://127.0.0.1:8000" || e.LLM.ChatModel != "gemma-4-26b-a4b-it-4bit" || e.LLM.RerankerModel != "" {
 		t.Errorf("example llm = %+v", e.LLM)
 	}
-	path := filepath.Join(t.TempDir(), "engine.yaml")
-	os.WriteFile(path, []byte("llm:\n  num_ctx: 1024\n"), 0o644)
-	if _, err := LoadEngine(path); err == nil {
-		t.Error("num_ctx 1024 must be refused: it truncates the auditor prompt")
+}
+
+// The Ollama settings are gone: an engine.yaml that still has one must fail
+// to load and name it, so the migration to oMLX cannot pass silently.
+func TestOllamaSettingsAreRefused(t *testing.T) {
+	for _, key := range []string{"num_ctx: 32768", "keep_alive: \"5m\"", "memory_budget_gb: 16", "reranker_url: \"\""} {
+		path := filepath.Join(t.TempDir(), "engine.yaml")
+		os.WriteFile(path, []byte("llm:\n  "+key+"\n"), 0o644)
+		_, err := LoadEngine(path)
+		name, _, _ := strings.Cut(key, ":")
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: err = %v, want a refusal naming it", name, err)
+		}
+	}
+}
+
+func TestLLMAPIKey(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("KALICO_TEST_LLM_KEY", "")
+	if k, err := (LLM{APIKeyEnv: "KALICO_TEST_LLM_KEY"}).APIKey(ctx); k != "" || err != nil {
+		t.Errorf("no key configured: %q, %v; want no key and no error", k, err)
+	}
+	if k, err := (LLM{APIKeyCommand: "printf ' from-command \\n'"}).APIKey(ctx); k != "from-command" || err != nil {
+		t.Errorf("command: %q, %v", k, err)
+	}
+	t.Setenv("KALICO_TEST_LLM_KEY", "from-env")
+	if k, _ := (LLM{APIKeyEnv: "KALICO_TEST_LLM_KEY", APIKeyCommand: "echo from-command"}).APIKey(ctx); k != "from-env" {
+		t.Errorf("the environment variable must win, got %q", k)
+	}
+	if _, err := (LLM{APIKeyCommand: "exit 44"}).APIKey(ctx); err == nil || !strings.Contains(err.Error(), "llm.api_key_command") {
+		t.Errorf("failing command: err = %v", err)
 	}
 }
 

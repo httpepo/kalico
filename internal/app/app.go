@@ -60,11 +60,11 @@ func (a *App) Collector() *collector.Collector {
 	return collector.New(a.Store, a.Rules(), a.Engine().Sources, a.Log)
 }
 
-// LLM builds the Ollama client.
+// LLM builds the oMLX client.
 func (a *App) LLM() *llm.Client {
 	l := a.Engine().LLM
-	c := llm.New(l.BaseURL, l.ChatModel, l.EmbeddingModel, l.RerankerURL, time.Duration(l.TimeoutSeconds)*time.Second)
-	c.NumCtx, c.KeepAlive = l.NumCtx, l.KeepAlive
+	c := llm.New(l.BaseURL, l.ChatModel, l.EmbeddingModel, l.RerankerModel, time.Duration(l.TimeoutSeconds)*time.Second)
+	c.APIKey = l.APIKey
 	return c
 }
 

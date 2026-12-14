@@ -1,8 +1,8 @@
 #!/bin/bash
 # Kalico — unattended first start.
 #
-# Waits until typst, pdftotext and the two Ollama models are installed and
-# config/READY exists (written once the personal configs are in place), then
+# Waits until typst and pdftotext are installed and config/READY exists
+# (written once the personal configs are in place), then
 # rebuilds the binary, checks the setup (onboard + an apply dry run with an
 # empty queue), installs the launchd agents (hourly collect + match, apply
 # daemon) and keeps the Mac awake for 12 hours. When a step fails it waits for
@@ -21,13 +21,11 @@ log() { echo "$(date '+%F %T') $*"; }
 
 caffeinate -i -w $$ &
 
-log "waiting for typst, pdftotext and the Ollama models (qwen3:8b, qwen3-embedding:0.6b)"
-until command -v typst >/dev/null && command -v pdftotext >/dev/null &&
-	ollama list 2>/dev/null | grep -q '^qwen3:8b ' &&
-	ollama list 2>/dev/null | grep -q '^qwen3-embedding:0.6b '; do
+log "waiting for typst and pdftotext (onboard reports missing oMLX models)"
+until command -v typst >/dev/null && command -v pdftotext >/dev/null; do
 	sleep 60
 done
-log "tools and models ready"
+log "tools ready"
 
 tried=""
 while :; do

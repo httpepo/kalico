@@ -4,7 +4,7 @@
 //  1. Direct email (SMTP) when the posting lists an address.
 //  2. Deterministic go-rod + stealth adapters for single-page forms
 //     (Greenhouse, Lever, Ashby, Workable), with IMAP verification codes.
-//  3. An Accessibility Tree + Ollama fallback for unknown fields, accepted
+//  3. An Accessibility Tree + LLM fallback for unknown fields, accepted
 //     only with confidence ≥ 0.80.
 //
 // Every attempt passes the pre-flight check first: domain whitelist and

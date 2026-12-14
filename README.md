@@ -5,7 +5,7 @@ binary (`job-engine`). It collects remote and targeted on-site tech jobs from
 public ATS endpoints and open job boards, filters them against an immutable
 candidate profile, compiles ATS-proof tailored resumes with Typst and applies on
 its own — at the pace you set (20 applications a day by default), with zero paid APIs. Everything runs on
-your machine: SQLite for state, Ollama for the AI, your Chrome for the forms.
+your machine: SQLite for state, oMLX for the AI, your Chrome for the forms.
 
 ```text
 collect (hourly)                        match                                  apply --daemon
@@ -17,13 +17,20 @@ ATS APIs + job boards ─► rules engine ─► dedup ─► gate/Tversky ─�
 
 ## Requirements
 
-- macOS (Apple Silicon or Intel) or Linux
-- `brew install go typst poppler ollama` (Go 1.24+, `typst`, `pdftotext`, Ollama 0.4+)
+- macOS on Apple Silicon, for oMLX. The engine talks to oMLX through the OpenAI API, so
+  another server with that API can stand in on other machines (not tested)
+- `brew install go typst poppler` (Go 1.24+, `typst`, `pdftotext`)
 - Google Chrome (or Chromium). Without it, go-rod downloads its own Chromium on first use.
-- Local models: `ollama pull qwen3:8b && ollama pull qwen3-embedding:0.6b` (Ollama 0.40+;
-  keep it running with `brew services start ollama`). The example `engine.yaml` gives
-  them a 16 GB budget (`llm.memory_budget_gb`): `onboard` loads both, shows the real
-  footprint and checks that 100% sits in fast memory (§4); `qwen3:14b` needs a larger budget.
+- [oMLX](https://github.com/jundot/omlx) (oMLX.app, or `brew tap jundot/omlx
+  https://github.com/jundot/omlx && brew install jundot/omlx/omlx`) serving a chat model
+  and an embedding model through its OpenAI API on `http://127.0.0.1:8000`. Download them on
+  its admin page (`/admin`): the example `engine.yaml` uses `gemma-4-26b-a4b-it-4bit`
+  (15.3 GB, for 24 GB of memory) and `Qwen3-Embedding-0.6B-8bit` (0.6 GB). oMLX sets the
+  context window and limits the memory its models take; `onboard` loads both models and
+  reports their memory against oMLX's ceiling and their context window.
+- An oMLX API key for the engine (a sub-key from its admin page), kept in the macOS
+  Keychain: `security add-generic-password -s job-engine-llm -a engine -w`, then
+  `llm.api_key_command: "security find-generic-password -s job-engine-llm -w"`
 - A **dedicated** mailbox for the engine with an app password (IMAP + SMTP)
 - Optional: `brew install pandoc` — Word copy of the resume for the rare forms that refuse PDF
 
@@ -52,7 +59,7 @@ and refuses to call them ready while they still hold placeholders. Then:
    blocked terms), remote regions/languages/blocked terms, Brazil big-company list,
    salary floors per currency, what to do with geo reviews, requirements to ignore,
    stack must-haves and the negative gate.
-4. **`config/engine.yaml`** — paths, seed company slugs, sources, Ollama models,
+4. **`config/engine.yaml`** — paths, seed company slugs, sources, oMLX models,
    mailbox, browser and every constant of the documentation (all optional).
    The mail password is never stored there: export `JOB_ENGINE_MAIL_PASSWORD`
    or, better (works under launchd), keep it in the macOS Keychain:
@@ -63,7 +70,7 @@ and refuses to call them ready while they still hold placeholders. Then:
    ```
 
 ```bash
-./bin/job-engine onboard --pull-models --check-mail     # pulls missing models, tests the IMAP login
+./bin/job-engine onboard --check-mail                  # checks the oMLX models, tests the IMAP login
 ./bin/job-engine sync-visa-db --csv 'data/h1b_*.csv'    # USCIS H-1B Employer Data Hub export(s), yearly
 ```
 
@@ -158,7 +165,7 @@ hard requirements the CV does not meet (a degree above the CV's, or a required
 certification; "or equivalent experience" never blocks) → skill ontology (Apple
 synonyms, optional ESCO) → Tversky (α 0.1, β 0.9) and weighted must-have coverage
 ≥ 75%, without the requirements listed in `ignored_gaps` → jobs without an automatic channel are set
-aside → BM25F (title 4×, requirements 2×, company 0.3×) fused with Ollama
+aside → BM25F (title 4×, requirements 2×, company 0.3×) fused with oMLX
 embeddings by RRF (k = 60), ×1.25 when ≤4h old → optional cross-encoder (top 60
 → 35) → two-step LLM auditor (free-text analysis, then temperature-0 JSON) with
 deterministic checks: `ALTA_ADERENCIA` (queued, resume compiled),
@@ -274,7 +281,9 @@ A job rejected for a skill the CV lacked gets another chance once the skill is i
 ## Troubleshooting
 
 - **`onboard` lists ✗ items** — fix them and run it again; it is idempotent.
-- **"Ollama not reachable"** — `brew services start ollama`; `ollama list` must show both models.
+- **"oMLX not reachable"** — open oMLX.app (or start its server); its admin page must list
+  both models. **"oMLX refused the request: HTTP 401"** — the key from `llm.api_key_command`
+  is missing or wrong.
 - **Nothing gets queued** — `status` → sources and counters. The freshness window and the
   location rules are strict by design; `match` prints how many jobs each stage removed.
 - **An adapter is PAUSED** — an ATS changed its form or kept failing; check
@@ -302,7 +311,7 @@ internal/collector/    ATS + board fetchers, Common Crawl discovery, apply-link 
 internal/rules/        profile_rules.yaml evaluator, lingua-go language detection
 internal/geo/          offline country/region/city parsing
 internal/matcher/      dedup, ontology, Tversky, BM25F, RRF, auditor, pipeline
-internal/llm/          Ollama client (chat, two-step JSON, embeddings, reranker)
+internal/llm/          oMLX client over the OpenAI API (chat, two-step JSON, embeddings, reranker)
 internal/resume/       tailoring, Typst compile, pdftotext validation
 internal/mail/         IMAP (codes, confirmations) and SMTP
 internal/applicator/   browser, pre-flight, form engine, adapters (greenhouse.go, lever.go,
@@ -338,8 +347,8 @@ embeds its language models.
 - Dropdowns (React-Select / `role="combobox"`) are answered by clicking the matching
   option, typing a query only when the list is empty or long: on live Greenhouse
   forms, typing the answer + `Enter` picked the wrong option or none.
-- The cross-encoder of §3 stage 4 is optional (`llm.reranker_url`); without it the
-  35 finalists come from the RRF order.
+- The cross-encoder of §3 stage 4 is optional (`llm.reranker_model`, served by the same
+  oMLX); without it the 35 finalists come from the RRF order.
 - The agents keep the Mac awake on AC power (`application.keep_awake`, `caffeinate -s`)
   and hold `caffeinate -i` during each collection and application, so an unattended Mac
   keeps its schedule; on battery it sleeps as usual between runs.
@@ -363,8 +372,9 @@ embeds its language models.
   written, so "a solid foundation" or "cursor-based pagination" are not skills.
 - Common Crawl discovery treats a 404 ("No Captures found", e.g. boards.greenhouse.io,
   which now redirects to job-boards.greenhouse.io) as an empty pattern and keeps going.
-- `scripts/overnight.sh` waits for the tools, the models and `config/READY`, then builds,
-  checks (onboard + an apply dry run) and installs the launchd agents.
+- `scripts/overnight.sh` waits for the tools and `config/READY`, then builds, checks
+  (onboard, which reports missing oMLX models, + an apply dry run) and installs the
+  launchd agents.
 - `freshness.max_age_hours` (with `same_day_only: false`) is a window in hours for job
   boards that list postings a day late. Postings skipped by the rules are looked at
   again, with the current `profile_rules.yaml`, each time a source lists them.
