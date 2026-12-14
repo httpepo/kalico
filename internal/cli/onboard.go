@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,7 +136,7 @@ func runOnboard(cmd *cobra.Command, g *globals, checkMail bool) error {
 	}
 
 	printf(cmd, "\nLocal AI (oMLX at %s)\n", eng.LLM.BaseURL)
-	client := llm.New(eng.LLM.BaseURL, eng.LLM.ChatModel, eng.LLM.EmbeddingModel, eng.LLM.RerankerModel, 10*time.Minute)
+	client := llm.New(eng.LLM.BaseURL, eng.LLM.ChatModel, eng.LLM.EmbeddingModel, eng.LLM.RerankerModel, 10*time.Second)
 	client.APIKey = eng.LLM.APIKey
 	models, err := client.Models(ctx)
 	var apiErr *llm.APIError
@@ -158,6 +159,7 @@ func runOnboard(cmd *cobra.Command, g *globals, checkMail bool) error {
 		}
 		if ready {
 			printf(cmd, "    loading the models to read their memory...\n")
+			client.HTTP.Timeout = 10 * time.Minute // a first load reads the weights from disk
 			if err := client.Warm(ctx); err != nil {
 				c.bad("could not load the models: %v", err)
 			} else if mem, err := client.Memory(ctx); err != nil {
@@ -208,7 +210,11 @@ func reportMemory(c *checklist, mem llm.Memory, l config.LLM) {
 		if m.ID != l.ChatModel && m.ID != l.EmbeddingModel && m.ID != l.RerankerModel {
 			continue
 		}
-		c.info("%s: %.1f GB, %d-token context", m.ID, float64(m.Bytes)/(1<<30), m.ContextWindow)
+		window := "context window not reported"
+		if m.ContextWindow > 0 {
+			window = fmt.Sprintf("%d-token context", m.ContextWindow)
+		}
+		c.info("%s: %.1f GB, %s", m.ID, float64(m.Bytes)/(1<<30), window)
 		if m.ID == l.ChatModel && m.ContextWindow > 0 && m.ContextWindow < minContext {
 			c.bad("%s has a %d-token context window and the auditor prompt needs %d: raise it in the oMLX model settings",
 				m.ID, m.ContextWindow, minContext)
