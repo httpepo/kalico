@@ -278,6 +278,11 @@ func (s *Store) SetScore(ctx context.Context, id int64, score float64) error {
 }
 
 // JobsByStatus lists jobs in the given statuses, newest first.
+// AuditedJobs returns the jobs that have a stored auditor verdict, by id.
+func (s *Store) AuditedJobs(ctx context.Context) ([]*job.Job, error) {
+	return s.queryJobs(ctx, `WHERE audit_category <> '' ORDER BY id`)
+}
+
 func (s *Store) JobsByStatus(ctx context.Context, statuses ...job.Status) ([]*job.Job, error) {
 	if len(statuses) == 0 {
 		return nil, nil

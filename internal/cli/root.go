@@ -64,6 +64,7 @@ Typical cycle:  onboard → sync-visa-db → collect → match → apply --daemo
 		newMarkAppliedCmd(g),
 		newStatusCmd(g),
 		newLaunchdCmd(g),
+		newReplayAuditsCmd(g),
 	)
 	return root
 }
