@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/httpepo/kalico/internal/app"
 	"github.com/httpepo/kalico/internal/applicator"
 	"github.com/httpepo/kalico/internal/config"
 	"github.com/httpepo/kalico/internal/job"
@@ -46,173 +47,177 @@ GAP_PARTIAL) with their links, so you can apply to them by hand.
 				return err
 			}
 			defer a.Close()
-			ctx := cmd.Context()
-			out := cmd.OutOrStdout()
-			if reset {
-				if err := a.Store.ResetAdapters(ctx); err != nil {
-					return err
-				}
-				printf(cmd, "circuit breakers reset\n\n")
-			}
-			loc, fresh := time.Local, 4.0
-			if r, err := config.LoadProfileRules(a.Config.Path(config.ProfileRulesFile)); err == nil {
-				loc, fresh = r.Freshness.Location(), r.Freshness.IdealMaxAgeHours
-			}
-			now := a.Store.Now().In(loc)
-			app := a.Engine().Application
-
-			midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-			today, err := a.Store.SubmittedSince(ctx, midnight)
-			if err != nil {
-				return err
-			}
-			printf(cmd, "Today (%s, %s): %d/%d applications submitted\n", now.Format("Mon 02 Jan 15:04"), loc, today, app.MaxPerDay)
-
-			counts, err := a.Store.CountByStatus(ctx)
-			if err != nil {
-				return err
-			}
-			printf(cmd, "\nPipeline\n  %s\n", formatCounts(counts))
-
-			if review {
-				jobs, err := a.Store.JobsByStatus(ctx, job.StatusReviewGeo, job.StatusGapPartial)
-				if err != nil {
-					return err
-				}
-				printf(cmd, "\nManual review (%d)\n", len(jobs))
-				if len(jobs) == 0 {
-					printf(cmd, "  nothing waiting\n")
-				}
-				w := table(out)
-				if len(jobs) > 0 {
-					fmt.Fprintln(w, "  ID\tCATEGORY\tAGE\tCOMPANY\tTITLE\tLINK\tWHY")
-				}
-				for _, j := range jobs {
-					fmt.Fprintf(w, "  %d\t%s\t%s\t%s\t%s\t%s\t%s\n", j.ID, j.Status, age(now, j.EffectivePublishedAt()),
-						textutil.Truncate(j.Company, 24), textutil.Truncate(j.Title, 40), firstNonEmpty(j.ApplyURL, j.URL, j.ApplyEmail),
-						textutil.Truncate(j.Reason, 70))
-				}
-				w.Flush()
-			}
-
-			queued, err := a.Store.JobsByStatus(ctx, job.StatusQueued)
-			if err != nil {
-				return err
-			}
-			sort.SliceStable(queued, func(i, k int) bool {
-				fi := now.Sub(queued[i].EffectivePublishedAt()).Hours() <= fresh
-				fk := now.Sub(queued[k].EffectivePublishedAt()).Hours() <= fresh
-				if fi != fk {
-					return fi
-				}
-				return queued[i].Score > queued[k].Score
-			})
-			printf(cmd, "\nQueue (%d; next first)\n", len(queued))
-			if len(queued) > 0 {
-				w := table(out)
-				fmt.Fprintln(w, "  ID\tAGE\tSCORE\tCOMPANY\tTITLE\tREGION")
-				for i, j := range queued {
-					if i == limit {
-						break
-					}
-					fmt.Fprintf(w, "  %d\t%s\t%.4f\t%s\t%s\t%s\n", j.ID, age(now, j.EffectivePublishedAt()), j.Score,
-						textutil.Truncate(j.Company, 24), textutil.Truncate(j.Title, 48), j.Region)
-				}
-				w.Flush()
-			}
-
-			failed, err := a.Store.JobsByStatus(ctx, job.StatusFailed)
-			if err != nil {
-				return err
-			}
-			if len(failed) > 0 {
-				printf(cmd, "\nFailed (%d)\n", len(failed))
-				w := table(out)
-				fmt.Fprintln(w, "  ID\tCOMPANY\tTITLE\tREQUEUES\tWHY")
-				for i, j := range failed {
-					if i == limit {
-						break
-					}
-					fmt.Fprintf(w, "  %d\t%s\t%s\t%d\t%s\n", j.ID, textutil.Truncate(j.Company, 24), textutil.Truncate(j.Title, 40),
-						j.Requeues, textutil.Truncate(j.Reason, 70))
-				}
-				w.Flush()
-				printf(cmd, "  (job-engine requeue <id> sends one again after the fix; a new build requeues them by itself,\n"+
-					"   up to %d times each, but never the \"unconfirmed after submit\" ones: check the mailbox or the ATS first)\n",
-					applicator.RequeueLimit)
-			}
-
-			apps, err := a.Store.RecentApplications(ctx, limit)
-			if err != nil {
-				return err
-			}
-			printf(cmd, "\nRecent applications\n")
-			if len(apps) == 0 {
-				printf(cmd, "  none yet\n")
-			} else {
-				w := table(out)
-				fmt.Fprintln(w, "  WHEN\tSTATUS\tCHANNEL\tCOMPANY\tTITLE\tDETAIL")
-				for _, ap := range apps {
-					fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", ap.StartedAt.In(loc).Format("Jan 02 15:04"), ap.Status, ap.Channel,
-						textutil.Truncate(ap.Company, 24), textutil.Truncate(ap.Title, 40), textutil.Truncate(ap.Detail, 60))
-				}
-				w.Flush()
-			}
-
-			runs, err := a.Store.LatestSourceRuns(ctx)
-			if err != nil {
-				return err
-			}
-			printf(cmd, "\nSources (last run)\n")
-			if len(runs) == 0 {
-				printf(cmd, "  never collected: run `job-engine collect`\n")
-			} else {
-				w := table(out)
-				fmt.Fprintln(w, "  SOURCE\tLAST RUN\tFETCHED\tNEW\tERROR")
-				for _, r := range runs {
-					fmt.Fprintf(w, "  %s\t%s\t%d\t%d\t%s\n", r.Source, age(now, r.StartedAt)+" ago", r.Fetched, r.Inserted, textutil.Truncate(r.Error, 70))
-				}
-				w.Flush()
-			}
-
-			states, err := a.Store.AdapterStates(ctx)
-			if err != nil {
-				return err
-			}
-			var breakers []string
-			for _, s := range states {
-				switch {
-				case s.Paused:
-					resume := s.PausedAt.Add(time.Duration(app.BreakerCooldownHours) * time.Hour)
-					breakers = append(breakers, fmt.Sprintf("%s PAUSED since %s (half-open retry after %s): %s",
-						s.Adapter, s.PausedAt.In(loc).Format("Jan 02 15:04"), resume.In(loc).Format("Jan 02 15:04"), textutil.Truncate(s.LastError, 80)))
-				case s.ConsecutiveFailures > 0:
-					breakers = append(breakers, fmt.Sprintf("%s %d consecutive failure(s): %s", s.Adapter, s.ConsecutiveFailures, textutil.Truncate(s.LastError, 80)))
-				}
-			}
-			printf(cmd, "\nCircuit breakers\n")
-			if len(breakers) == 0 {
-				printf(cmd, "  all adapters closed (healthy)\n")
-			} else {
-				printf(cmd, "  %s\n  (job-engine status --reset-breakers resumes them now)\n", strings.Join(breakers, "\n  "))
-			}
-
-			boards, err := a.Store.BoardCounts(ctx)
-			if err != nil {
-				return err
-			}
-			visa, err := a.Store.VisaSponsorCount(ctx)
-			if err != nil {
-				return err
-			}
-			printf(cmd, "\nCompany boards: %s\nH-1B sponsors: %d\n", formatMap(boards), visa)
-			return nil
+			return printStatus(cmd, a, limit, review, reset)
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 10, "rows per table")
 	cmd.Flags().BoolVar(&review, "review", false, "list the jobs waiting for manual review")
 	cmd.Flags().BoolVar(&reset, "reset-breakers", false, "resume every paused applicator adapter")
 	return cmd
+}
+
+func printStatus(cmd *cobra.Command, a *app.App, limit int, review, reset bool) error {
+	ctx := cmd.Context()
+	out := cmd.OutOrStdout()
+	if reset {
+		if err := a.Store.ResetAdapters(ctx); err != nil {
+			return err
+		}
+		printf(cmd, "circuit breakers reset\n\n")
+	}
+	loc, fresh := time.Local, 4.0
+	if r, err := config.LoadProfileRules(a.Config.Path(config.ProfileRulesFile)); err == nil {
+		loc, fresh = r.Freshness.Location(), r.Freshness.IdealMaxAgeHours
+	}
+	now := a.Store.Now().In(loc)
+	app := a.Engine().Application
+
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	today, err := a.Store.SubmittedSince(ctx, midnight)
+	if err != nil {
+		return err
+	}
+	printf(cmd, "Today (%s, %s): %d/%d applications submitted\n", now.Format("Mon 02 Jan 15:04"), loc, today, app.MaxPerDay)
+
+	counts, err := a.Store.CountByStatus(ctx)
+	if err != nil {
+		return err
+	}
+	printf(cmd, "\nPipeline\n  %s\n", formatCounts(counts))
+
+	if review {
+		jobs, err := a.Store.JobsByStatus(ctx, job.StatusReviewGeo, job.StatusGapPartial)
+		if err != nil {
+			return err
+		}
+		printf(cmd, "\nManual review (%d)\n", len(jobs))
+		if len(jobs) == 0 {
+			printf(cmd, "  nothing waiting\n")
+		}
+		w := table(out)
+		if len(jobs) > 0 {
+			fmt.Fprintln(w, "  ID\tCATEGORY\tAGE\tCOMPANY\tTITLE\tLINK\tWHY")
+		}
+		for _, j := range jobs {
+			fmt.Fprintf(w, "  %d\t%s\t%s\t%s\t%s\t%s\t%s\n", j.ID, j.Status, age(now, j.EffectivePublishedAt()),
+				textutil.Truncate(j.Company, 24), textutil.Truncate(j.Title, 40), firstNonEmpty(j.ApplyURL, j.URL, j.ApplyEmail),
+				textutil.Truncate(j.Reason, 70))
+		}
+		w.Flush()
+	}
+
+	queued, err := a.Store.JobsByStatus(ctx, job.StatusQueued)
+	if err != nil {
+		return err
+	}
+	sort.SliceStable(queued, func(i, k int) bool {
+		fi := now.Sub(queued[i].EffectivePublishedAt()).Hours() <= fresh
+		fk := now.Sub(queued[k].EffectivePublishedAt()).Hours() <= fresh
+		if fi != fk {
+			return fi
+		}
+		return queued[i].Score > queued[k].Score
+	})
+	printf(cmd, "\nQueue (%d; next first)\n", len(queued))
+	if len(queued) > 0 {
+		w := table(out)
+		fmt.Fprintln(w, "  ID\tAGE\tSCORE\tCOMPANY\tTITLE\tREGION")
+		for i, j := range queued {
+			if i == limit {
+				break
+			}
+			fmt.Fprintf(w, "  %d\t%s\t%.4f\t%s\t%s\t%s\n", j.ID, age(now, j.EffectivePublishedAt()), j.Score,
+				textutil.Truncate(j.Company, 24), textutil.Truncate(j.Title, 48), j.Region)
+		}
+		w.Flush()
+	}
+
+	failed, err := a.Store.JobsByStatus(ctx, job.StatusFailed)
+	if err != nil {
+		return err
+	}
+	if len(failed) > 0 {
+		printf(cmd, "\nFailed (%d)\n", len(failed))
+		w := table(out)
+		fmt.Fprintln(w, "  ID\tCOMPANY\tTITLE\tREQUEUES\tWHY")
+		for i, j := range failed {
+			if i == limit {
+				break
+			}
+			fmt.Fprintf(w, "  %d\t%s\t%s\t%d\t%s\n", j.ID, textutil.Truncate(j.Company, 24), textutil.Truncate(j.Title, 40),
+				j.Requeues, textutil.Truncate(j.Reason, 70))
+		}
+		w.Flush()
+		printf(cmd, "  (job-engine requeue <id> sends one again after the fix; a new build requeues them by itself,\n"+
+			"   up to %d times each, but never the \"unconfirmed after submit\" ones: check the mailbox or the ATS first)\n",
+			applicator.RequeueLimit)
+	}
+
+	apps, err := a.Store.RecentApplications(ctx, limit)
+	if err != nil {
+		return err
+	}
+	printf(cmd, "\nRecent applications\n")
+	if len(apps) == 0 {
+		printf(cmd, "  none yet\n")
+	} else {
+		w := table(out)
+		fmt.Fprintln(w, "  WHEN\tSTATUS\tCHANNEL\tCOMPANY\tTITLE\tDETAIL")
+		for _, ap := range apps {
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", ap.StartedAt.In(loc).Format("Jan 02 15:04"), ap.Status, ap.Channel,
+				textutil.Truncate(ap.Company, 24), textutil.Truncate(ap.Title, 40), textutil.Truncate(ap.Detail, 60))
+		}
+		w.Flush()
+	}
+
+	runs, err := a.Store.LatestSourceRuns(ctx)
+	if err != nil {
+		return err
+	}
+	printf(cmd, "\nSources (last run)\n")
+	if len(runs) == 0 {
+		printf(cmd, "  never collected: run `job-engine collect`\n")
+	} else {
+		w := table(out)
+		fmt.Fprintln(w, "  SOURCE\tLAST RUN\tFETCHED\tNEW\tERROR")
+		for _, r := range runs {
+			fmt.Fprintf(w, "  %s\t%s\t%d\t%d\t%s\n", r.Source, age(now, r.StartedAt)+" ago", r.Fetched, r.Inserted, textutil.Truncate(r.Error, 70))
+		}
+		w.Flush()
+	}
+
+	states, err := a.Store.AdapterStates(ctx)
+	if err != nil {
+		return err
+	}
+	var breakers []string
+	for _, s := range states {
+		switch {
+		case s.Paused:
+			resume := s.PausedAt.Add(time.Duration(app.BreakerCooldownHours) * time.Hour)
+			breakers = append(breakers, fmt.Sprintf("%s PAUSED since %s (half-open retry after %s): %s",
+				s.Adapter, s.PausedAt.In(loc).Format("Jan 02 15:04"), resume.In(loc).Format("Jan 02 15:04"), textutil.Truncate(s.LastError, 80)))
+		case s.ConsecutiveFailures > 0:
+			breakers = append(breakers, fmt.Sprintf("%s %d consecutive failure(s): %s", s.Adapter, s.ConsecutiveFailures, textutil.Truncate(s.LastError, 80)))
+		}
+	}
+	printf(cmd, "\nCircuit breakers\n")
+	if len(breakers) == 0 {
+		printf(cmd, "  all adapters closed (healthy)\n")
+	} else {
+		printf(cmd, "  %s\n  (job-engine status --reset-breakers resumes them now)\n", strings.Join(breakers, "\n  "))
+	}
+
+	boards, err := a.Store.BoardCounts(ctx)
+	if err != nil {
+		return err
+	}
+	visa, err := a.Store.VisaSponsorCount(ctx)
+	if err != nil {
+		return err
+	}
+	printf(cmd, "\nCompany boards: %s\nH-1B sponsors: %d\n", formatMap(boards), visa)
+	return nil
 }
 
 func formatCounts(counts map[job.Status]int) string {

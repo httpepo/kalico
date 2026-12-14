@@ -1,0 +1,39 @@
+Today (Sun 13 Dec 15:00, America/Sao_Paulo): 1/20 applications submitted
+
+Pipeline
+  QUEUED 3 · SUBMITTED 2 · CONFIRMED 1 · REVIEW_GEO 1 · GAP_PARTIAL 1 · REJECTED 1 · SKIPPED_RULES 1 · FAILED 2
+
+Manual review (2)
+  ID  CATEGORY     AGE   COMPANY  TITLE                           LINK                                WHY
+  5   GAP_PARTIAL  1d6h  Epsilon  Mobile Engineer (React Native)  https://jobs.ashbyhq.com/epsilon/2  gap: React Native 2 years < 4
+  4   REVIEW_GEO   1d6h  Delta    Senior iOS Developer            https://jobs.example.com/delta      location: hybrid in Lisbon, relocation not stated
+
+Queue (3; next first)
+  ID  AGE    SCORE   COMPANY  TITLE                REGION
+  1   2h00m  0.8123  Acme     Senior iOS Engineer  EU
+  2   1d6h   0.9100  Beta     iOS Engineer         US
+
+Failed (2)
+  ID  COMPANY  TITLE                                 REQUEUES  WHY
+  6   Qonto    Senior Android Engineer - AI Product  2         resume: open data/resumes/Qonto.pdf: no such file or directory
+  7   Zeta     Senior iOS Engineer                   1         unconfirmed after submit: no confirmation after submit
+  (job-engine requeue <id> sends one again after the fix; a new build requeues them by itself,
+   up to 3 times each, but never the "unconfirmed after submit" ones: check the mailbox or the ATS first)
+
+Recent applications
+  WHEN          STATUS     CHANNEL     COMPANY  TITLE             DETAIL
+  Dec 13 14:00  SUBMITTED  manual      Iota     Mobile Developer  applied by hand (job-engine mark-applied)
+  Dec 13 12:00  SUBMITTED  greenhouse  Eta      iOS Engineer      submitted
+
+Sources (last run)
+  SOURCE      LAST RUN   FETCHED  NEW  ERROR
+  greenhouse  40m ago    120      3    
+  himalayas   3h00m ago  0        0    HTTP 429 Too Many Requests
+
+Circuit breakers
+  ashby 1 consecutive failure(s): ashby: submit button not found
+  lever PAUSED since Dec 13 13:00 (half-open retry after Dec 14 13:00): lever: no confirmation after submit
+  (job-engine status --reset-breakers resumes them now)
+
+Company boards: greenhouse 2 · lever 1
+H-1B sponsors: 2
