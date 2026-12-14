@@ -119,6 +119,38 @@ On Linux, use `launchd print` as a reference for a cron entry or a systemd timer
 @reboot    cd ~/kalico && ./bin/job-engine apply --daemon >> data/logs/apply.log 2>&1
 ```
 
+## macOS app
+
+`macos/` holds Kalico.app, a SwiftUI shell over `job-engine` (macOS 26 or later, Xcode 26
+or later). It runs `bin/job-engine` from the project folder and changes nothing by itself.
+
+```bash
+make build                               # the app needs bin/job-engine
+macos/scripts/bundle.sh                  # builds macos/build/Kalico.app, signed like job-engine
+open macos/build/Kalico.app              # or copy it to /Applications
+```
+
+- **Menu bar**: today's applications against the cap, the next application, the alerts
+  (jobs to review, FAILED jobs, adapters paused by the breaker), Pause or Resume.
+- **Window**: Overview (counts per status, quota, sources, breakers, pause, LLM models and
+  whether the server answers), Review (send a job back to the queue, or record that you
+  applied by hand), Failed (the reason, the requeues and the failure screenshot), and
+  Applications (open the resume that was sent).
+- **Settings**: the project folder (`~/Developer/Kalico` by default) and the refresh
+  interval (10 s). The app also refreshes when `data/jobs.db` changes.
+
+Pause and resume work without the app too:
+
+```bash
+./bin/job-engine pause                   # the apply daemon finishes the application in progress and waits
+./bin/job-engine resume
+./bin/job-engine status --json           # what the app reads: one JSON object, "schema": 1
+```
+
+`swift test` in `macos/` decodes `internal/cli/testdata/status.golden.json`, the file
+`go test ./internal/cli` writes (`-update` rewrites it after a change to `status --json`).
+`macos/scripts/parity.sh <project>` checks that the app's totals match `status`.
+
 ## How it decides
 
 **Collect.** Greenhouse (list, then details of relevant titles only), Lever

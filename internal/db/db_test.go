@@ -325,3 +325,30 @@ func TestKVAndSourceRuns(t *testing.T) {
 		t.Errorf("latest = %+v", runs)
 	}
 }
+
+// Pausing twice keeps the first time, and resuming twice is harmless.
+func TestPauseApplying(t *testing.T) {
+	ctx := context.Background()
+	s, now := newStore(t)
+	if _, paused, err := s.ApplyingPausedSince(ctx); err != nil || paused {
+		t.Fatalf("a new database is paused = %v, %v", paused, err)
+	}
+	first := *now
+	for range 2 {
+		if err := s.PauseApplying(ctx); err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(time.Hour)
+	}
+	if since, paused, err := s.ApplyingPausedSince(ctx); err != nil || !paused || !since.Equal(first) {
+		t.Errorf("after two pauses = %v, %v, %v; want paused since %v", since, paused, err, first)
+	}
+	for range 2 {
+		if err := s.ResumeApplying(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, paused, err := s.ApplyingPausedSince(ctx); err != nil || paused {
+		t.Errorf("after resume, paused = %v, %v", paused, err)
+	}
+}

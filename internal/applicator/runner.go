@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -811,6 +813,27 @@ func (r *Runner) screenshot(page *rod.Page, jobID int64, kind string) {
 	os.WriteFile(filepath.Join(r.LogsDir, fmt.Sprintf("%s-job%d-%s.png", kind, jobID, r.now().Format("20060102-150405"))), data, 0o644)
 }
 
+// screenshotName matches the screenshots the runner saves in LogsDir.
+var screenshotName = regexp.MustCompile(`^[a-z]+-job(\d+)-(\d{8}-\d{6})\.png$`)
+
+// Screenshots maps each job to the path of its newest screenshot in logsDir
+// (none when the directory cannot be read).
+func Screenshots(logsDir string) map[int64]string {
+	entries, _ := os.ReadDir(logsDir)
+	newest, stamps := map[int64]string{}, map[int64]string{}
+	for _, e := range entries {
+		m := screenshotName.FindStringSubmatch(e.Name())
+		if m == nil {
+			continue
+		}
+		id, err := strconv.ParseInt(m[1], 10, 64)
+		if err == nil && m[2] > stamps[id] {
+			stamps[id], newest[id] = m[2], filepath.Join(logsDir, e.Name())
+		}
+	}
+	return newest
+}
+
 // SubmittedToday counts today's submissions in the configured timezone.
 func (r *Runner) SubmittedToday(ctx context.Context) (int, error) {
 	now := r.now().In(r.loc())
@@ -916,6 +939,11 @@ func (r *Runner) Daemon(ctx context.Context) error {
 			r.wait(ctx, next.Sub(now))
 			continue
 		}
+		if held, err := r.waitWhilePaused(ctx); err != nil {
+			return err
+		} else if held {
+			continue // the day, the cap or the binary may have changed meanwhile
+		}
 		ids := make([]int64, 0, len(excluded))
 		for id := range excluded {
 			ids = append(ids, id)
@@ -957,6 +985,33 @@ func (r *Runner) Daemon(ctx context.Context) error {
 var ErrRestart = errors.New("binary or configuration changed: exiting so launchd restarts the daemon")
 
 func (r *Runner) changed() bool { return r.Changed != nil && r.Changed() }
+
+// pausePoll is how often a paused daemon checks whether applying resumed.
+var pausePoll = 15 * time.Second
+
+// waitWhilePaused holds the daemon while applying is paused (job-engine
+// pause), logging the pause and the resume once each, and reports whether it
+// held.
+func (r *Runner) waitWhilePaused(ctx context.Context) (held bool, err error) {
+	for ctx.Err() == nil && !r.changed() {
+		since, paused, err := r.Store.ApplyingPausedSince(ctx)
+		if err != nil {
+			return held, err
+		}
+		if !paused {
+			if held {
+				r.log().Info("applying resumed")
+			}
+			return held, nil
+		}
+		if !held {
+			r.log().Info("applying paused: job-engine resume starts it again", "since", since.Format(time.RFC3339))
+			held = true
+		}
+		sleep(ctx, pausePoll)
+	}
+	return held, nil
+}
 
 // wait sleeps d, waking every minute to notice a new binary or config.
 func (r *Runner) wait(ctx context.Context, d time.Duration) {
