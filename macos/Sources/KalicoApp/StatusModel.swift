@@ -95,7 +95,7 @@ final class StatusModel {
             llmReachable = await LLMProbe.reachable(status.llm.baseURL)
         } catch {
             self.error = error
-            log.error("status: \(error.localizedDescription, privacy: .public)")
+            log.error("status: \(error.kind, privacy: .public): \(error.localizedDescription, privacy: .private)")
         }
         stamp = DatabaseStamp(project: client.project)
         refreshedAt = .now

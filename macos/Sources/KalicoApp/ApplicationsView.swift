@@ -33,11 +33,13 @@ struct ApplicationsView: View {
             }
             .contextMenu(forSelectionType: Int64.self) { ids in
                 if let a = applications.first(where: { ids.contains($0.id) }), let url = resume(a) {
-                    Button("Open Resume") { NSWorkspace.shared.open(url) }
+                    if EngineLinks.canOpen(url) {
+                        Button("Open Resume") { NSWorkspace.shared.open(url) }
+                    }
                     Button("Show Resume in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 }
             } primaryAction: { ids in
-                if let a = applications.first(where: { ids.contains($0.id) }), let url = resume(a) {
+                if let a = applications.first(where: { ids.contains($0.id) }), let url = resume(a), EngineLinks.canOpen(url) {
                     NSWorkspace.shared.open(url)
                 }
             }

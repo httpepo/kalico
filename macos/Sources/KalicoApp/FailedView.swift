@@ -93,7 +93,7 @@ struct Screenshot: View {
                     .frame(maxHeight: 520)
                     .clipShape(.rect(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
-                    .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
+                    .onTapGesture(count: 2) { if EngineLinks.canOpen(url) { NSWorkspace.shared.open(url) } }
                     .help("Double-click to open \(url.lastPathComponent)")
             }
         } else {

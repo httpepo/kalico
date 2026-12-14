@@ -131,9 +131,5 @@ struct OpenLinkButton: View {
         }
     }
 
-    private var url: URL? {
-        if link.contains("@"), !link.contains("://") { return URL(string: "mailto:\(link)") }
-        guard let u = URL(string: link), u.scheme != nil else { return nil }
-        return u
-    }
+    private var url: URL? { EngineLinks.web(link) }
 }
