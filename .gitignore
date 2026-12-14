@@ -22,3 +22,7 @@ coverage.*
 .idea/
 .vscode/
 *.swp
+
+# macOS app (swift build output and scripts/bundle.sh)
+/macos/.build/
+/macos/build/
