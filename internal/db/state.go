@@ -168,3 +168,36 @@ func (s *Store) AdapterStates(ctx context.Context) ([]AdapterState, error) {
 	}
 	return out, nil
 }
+
+// applyPausedKey (kv) is set while `job-engine pause` holds the apply daemon;
+// its updated_at is when applying paused.
+const applyPausedKey = "apply:paused"
+
+// PauseApplying holds the apply daemon before its next application. Pausing
+// again keeps the first time.
+func (s *Store) PauseApplying(ctx context.Context) error {
+	now := s.Now()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`,
+		applyPausedKey, now.Format(time.RFC3339), now.Unix())
+	return err
+}
+
+// ResumeApplying lets the apply daemon apply again.
+func (s *Store) ResumeApplying(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM kv WHERE key = ?`, applyPausedKey)
+	return err
+}
+
+// ApplyingPausedSince returns when applying paused; ok is false when it is
+// not paused.
+func (s *Store) ApplyingPausedSince(ctx context.Context) (since time.Time, ok bool, err error) {
+	var at int64
+	err = s.db.QueryRowContext(ctx, `SELECT updated_at FROM kv WHERE key = ?`, applyPausedKey).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return time.Unix(at, 0), true, nil
+}

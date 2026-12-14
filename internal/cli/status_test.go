@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,6 +190,9 @@ func TestStatusText(t *testing.T) {
 // read the same contract.
 func TestStatusJSON(t *testing.T) {
 	a := statusFixture(t)
+	if err := a.Store.PauseApplying(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	golden(t, "status.golden.json", runStatus(t, a, statusOptions{limit: 10, json: true}))
 }
 
@@ -215,6 +219,37 @@ func TestStatusJSONOnEmptyDatabase(t *testing.T) {
 	for _, key := range []string{"counts", "boards"} {
 		if m, ok := r[key].(map[string]any); !ok || len(m) != 0 {
 			t.Errorf("%s = %#v, want an empty object", key, r[key])
+		}
+	}
+}
+
+// pause and resume change what both status outputs report.
+func TestPauseAndResumeShowInStatus(t *testing.T) {
+	dir := project(t)
+	pausedLine := "Applying PAUSED since"
+	for _, step := range []struct {
+		cmd    string
+		paused bool
+	}{{"pause", true}, {"pause", true}, {"resume", false}, {"resume", false}} {
+		if _, err := run(t, dir, step.cmd); err != nil {
+			t.Fatalf("%s: %v", step.cmd, err)
+		}
+		text, err := run(t, dir, "status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := run(t, dir, "status", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r struct {
+			PausedSince *time.Time `json:"paused_since"`
+		}
+		if err := json.Unmarshal([]byte(out), &r); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(text, pausedLine) != step.paused || (r.PausedSince != nil) != step.paused {
+			t.Errorf("after %s: paused_since %v, text:\n%s", step.cmd, r.PausedSince, text)
 		}
 	}
 }

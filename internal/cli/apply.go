@@ -28,7 +28,8 @@ Ashby, Workable) with IMAP security codes — after the pre-flight check
 
 Without --daemon it applies to the next queued job (or --job) and exits.
 With --daemon it keeps running and sends one application every 20–40 minutes,
-freshest jobs first, up to 20 per day; SIGTERM stops it cleanly.
+freshest jobs first, up to 20 per day; SIGTERM stops it cleanly, and
+job-engine pause holds it between two applications until job-engine resume.
 --dry-run fills the form (or drafts the e-mail) without submitting and saves a
 screenshot in data/logs.`,
 		Args: cobra.NoArgs,

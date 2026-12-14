@@ -33,10 +33,11 @@ func newStatusCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show pipeline counters, today's quota, the queue and recent applications",
-		Long: `Prints today's application quota, the job counters per pipeline status, the
-next queued jobs (fresh < 4h first), the FAILED jobs with their requeues, the
-latest applications, the last run of every source, the circuit breakers and
-the size of the company/visa tables.
+		Long: `Prints today's application quota, whether job-engine pause holds the apply
+daemon, the job counters per pipeline status, the next queued jobs (fresh < 4h
+first), the FAILED jobs with their requeues, the latest applications, the last
+run of every source, the circuit breakers and the size of the company/visa
+tables.
 
 --review lists the jobs the auditor sent to manual review (REVIEW_GEO and
 GAP_PARTIAL) with their links, so you can apply to them by hand.
@@ -101,6 +102,7 @@ type statusReport struct {
 	Schema       int                 `json:"schema"`
 	GeneratedAt  time.Time           `json:"generated_at"`
 	Timezone     string              `json:"timezone"`
+	PausedSince  *time.Time          `json:"paused_since"` // null while applying (job-engine pause)
 	Quota        statusQuota         `json:"quota"`
 	Counts       map[job.Status]int  `json:"counts"`
 	Queue        []statusJob         `json:"queue"` // next first
@@ -195,6 +197,12 @@ func buildStatus(ctx context.Context, a *app.App, limit int) (*statusReport, err
 		return nil, err
 	}
 	r.Quota = statusQuota{Day: now.Format(time.DateOnly), Submitted: today, MaxPerDay: eng.Application.MaxPerDay}
+	if since, paused, err := a.Store.ApplyingPausedSince(ctx); err != nil {
+		return nil, err
+	} else if paused {
+		since = in(since)
+		r.PausedSince = &since
+	}
 	if r.Counts, err = a.Store.CountByStatus(ctx); err != nil {
 		return nil, err
 	}
@@ -289,6 +297,9 @@ func writeStatusText(out io.Writer, r *statusReport, o statusOptions) {
 	now := r.GeneratedAt
 	fmt.Fprintf(out, "Today (%s, %s): %d/%d applications submitted\n", now.Format("Mon 02 Jan 15:04"), r.Timezone, r.Quota.Submitted,
 		r.Quota.MaxPerDay)
+	if r.PausedSince != nil {
+		fmt.Fprintf(out, "Applying PAUSED since %s (job-engine resume applies again)\n", r.PausedSince.Format("Jan 02 15:04"))
+	}
 	fmt.Fprintf(out, "\nPipeline\n  %s\n", formatCounts(r.Counts))
 
 	if o.review {
