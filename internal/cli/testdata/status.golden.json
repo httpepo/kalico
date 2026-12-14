@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-13T15:00:00-03:00",
+  "timezone": "America/Sao_Paulo",
+  "quota": {
+    "day": "2026-12-13",
+    "submitted": 1,
+    "max_per_day": 20
+  },
+  "counts": {
+    "CONFIRMED": 1,
+    "FAILED": 2,
+    "GAP_PARTIAL": 1,
+    "QUEUED": 3,
+    "REJECTED": 1,
+    "REVIEW_GEO": 1,
+    "SKIPPED_RULES": 1,
+    "SUBMITTED": 2
+  },
+  "queue": [
+    {
+      "id": 1,
+      "status": "QUEUED",
+      "company": "Acme",
+      "title": "Senior iOS Engineer",
+      "score": 0.8123,
+      "region": "EU",
+      "link": "https://jobs.lever.co/acme/1",
+      "posted_at": "2026-12-13T13:00:00-03:00",
+      "reason": ""
+    },
+    {
+      "id": 2,
+      "status": "QUEUED",
+      "company": "Beta",
+      "title": "iOS Engineer",
+      "score": 0.91,
+      "region": "US",
+      "link": "https://jobs.example.com/beta",
+      "posted_at": "2026-12-12T09:00:00-03:00",
+      "reason": ""
+    },
+    {
+      "id": 3,
+      "status": "QUEUED",
+      "company": "Gamma",
+      "title": "Staff Mobile Engineer",
+      "score": 0.7,
+      "region": "LATAM",
+      "link": "https://jobs.example.com/gamma",
+      "posted_at": "2026-12-11T13:00:00-03:00",
+      "reason": ""
+    }
+  ],
+  "review": [
+    {
+      "id": 5,
+      "status": "GAP_PARTIAL",
+      "company": "Epsilon",
+      "title": "Mobile Engineer (React Native)",
+      "score": 0,
+      "region": "",
+      "link": "https://jobs.ashbyhq.com/epsilon/2",
+      "posted_at": "2026-12-12T09:00:00-03:00",
+      "reason": "gap: React Native 2 years < 4"
+    },
+    {
+      "id": 4,
+      "status": "REVIEW_GEO",
+      "company": "Delta",
+      "title": "Senior iOS Developer",
+      "score": 0,
+      "region": "",
+      "link": "https://jobs.example.com/delta",
+      "posted_at": "2026-12-12T09:00:00-03:00",
+      "reason": "location: hybrid in Lisbon, relocation not stated"
+    }
+  ],
+  "failed": [
+    {
+      "id": 6,
+      "status": "FAILED",
+      "company": "Qonto",
+      "title": "Senior Android Engineer - AI Product",
+      "score": 0,
+      "region": "",
+      "link": "https://jobs.example.com/qonto",
+      "posted_at": "2026-12-12T09:00:00-03:00",
+      "reason": "resume: open data/resumes/Qonto.pdf: no such file or directory",
+      "requeues": 2,
+      "after_submit": false
+    },
+    {
+      "id": 7,
+      "status": "FAILED",
+      "company": "Zeta",
+      "title": "Senior iOS Engineer",
+      "score": 0,
+      "region": "",
+      "link": "https://jobs.example.com/zeta",
+      "posted_at": "2026-12-12T09:00:00-03:00",
+      "reason": "unconfirmed after submit: no confirmation after submit",
+      "requeues": 1,
+      "after_submit": true,
+      "screenshot": "data/logs/failed-job7-20261213-091000.png"
+    }
+  ],
+  "applications": [
+    {
+      "id": 4,
+      "job_id": 10,
+      "company": "Iota",
+      "title": "Mobile Developer",
+      "started_at": "2026-12-13T14:00:00-03:00",
+      "channel": "manual",
+      "status": "SUBMITTED",
+      "detail": "applied by hand (job-engine mark-applied)"
+    },
+    {
+      "id": 3,
+      "job_id": 8,
+      "company": "Eta",
+      "title": "iOS Engineer",
+      "started_at": "2026-12-13T12:00:00-03:00",
+      "channel": "greenhouse",
+      "status": "SUBMITTED",
+      "detail": "submitted",
+      "resume_path": "data/resumes/Eta_iOS_Engineer.pdf"
+    },
+    {
+      "id": 2,
+      "job_id": 7,
+      "company": "Zeta",
+      "title": "Senior iOS Engineer",
+      "started_at": "2026-12-13T10:00:00-03:00",
+      "channel": "lever",
+      "status": "FAILED",
+      "detail": "unconfirmed after submit: no confirmation after submit",
+      "resume_path": "data/resumes/Zeta_Senior_iOS_Engineer.pdf"
+    },
+    {
+      "id": 1,
+      "job_id": 9,
+      "company": "Theta",
+      "title": "Senior iOS Engineer",
+      "started_at": "2026-12-12T13:00:00-03:00",
+      "channel": "lever",
+      "status": "CONFIRMED",
+      "detail": "submitted",
+      "resume_path": "data/resumes/Theta_Senior_iOS_Engineer.pdf"
+    }
+  ],
+  "sources": [
+    {
+      "source": "greenhouse",
+      "started_at": "2026-12-13T14:20:00-03:00",
+      "fetched": 120,
+      "inserted": 3,
+      "error": ""
+    },
+    {
+      "source": "himalayas",
+      "started_at": "2026-12-13T12:00:00-03:00",
+      "fetched": 0,
+      "inserted": 0,
+      "error": "HTTP 429 Too Many Requests"
+    }
+  ],
+  "breakers": [
+    {
+      "adapter": "ashby",
+      "consecutive_failures": 1,
+      "last_error": "ashby: submit button not found"
+    },
+    {
+      "adapter": "greenhouse",
+      "consecutive_failures": 0,
+      "last_error": ""
+    },
+    {
+      "adapter": "lever",
+      "consecutive_failures": 3,
+      "paused_at": "2026-12-13T13:00:00-03:00",
+      "retry_at": "2026-12-14T13:00:00-03:00",
+      "last_error": "lever: no confirmation after submit"
+    }
+  ],
+  "boards": {
+    "greenhouse": 2,
+    "lever": 1
+  },
+  "visa_sponsors": 2,
+  "llm": {
+    "base_url": "http://127.0.0.1:9",
+    "chat_model": "chat-model",
+    "embedding_model": "embedding-model"
+  }
+}

@@ -20,8 +20,9 @@ type Application struct {
 	FinishedAt  time.Time
 	ConfirmedAt time.Time
 	// Joined from jobs for reporting and confirmation matching.
-	Company string
-	Title   string
+	Company    string
+	Title      string
+	ResumePath string
 }
 
 // StartApplication records the beginning of an attempt.
@@ -119,7 +120,7 @@ func (s *Store) RecentApplications(ctx context.Context, limit int) ([]Applicatio
 
 func (s *Store) applications(ctx context.Context, where string, args ...any) ([]Application, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.job_id, a.channel, a.status, a.detail, a.company_key,
-		a.started_at, a.finished_at, a.confirmed_at, j.company, j.title
+		a.started_at, a.finished_at, a.confirmed_at, j.company, j.title, j.resume_path
 		FROM applications a JOIN jobs j ON j.id = a.job_id `+where, args...)
 	if err != nil {
 		return nil, err
@@ -132,7 +133,7 @@ func (s *Store) applications(ctx context.Context, where string, args ...any) ([]
 		var started int64
 		var finished, confirmed sql.NullInt64
 		if err := rows.Scan(&a.ID, &a.JobID, &a.Channel, &status, &a.Detail, &a.CompanyKey, &started, &finished,
-			&confirmed, &a.Company, &a.Title); err != nil {
+			&confirmed, &a.Company, &a.Title, &a.ResumePath); err != nil {
 			return nil, err
 		}
 		a.Status = job.Status(status)

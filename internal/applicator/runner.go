@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -809,6 +811,27 @@ func (r *Runner) screenshot(page *rod.Page, jobID int64, kind string) {
 	}
 	os.MkdirAll(r.LogsDir, 0o755)
 	os.WriteFile(filepath.Join(r.LogsDir, fmt.Sprintf("%s-job%d-%s.png", kind, jobID, r.now().Format("20060102-150405"))), data, 0o644)
+}
+
+// screenshotName matches the screenshots the runner saves in LogsDir.
+var screenshotName = regexp.MustCompile(`^[a-z]+-job(\d+)-(\d{8}-\d{6})\.png$`)
+
+// Screenshots maps each job to the path of its newest screenshot in logsDir
+// (none when the directory cannot be read).
+func Screenshots(logsDir string) map[int64]string {
+	entries, _ := os.ReadDir(logsDir)
+	newest, stamps := map[int64]string{}, map[int64]string{}
+	for _, e := range entries {
+		m := screenshotName.FindStringSubmatch(e.Name())
+		if m == nil {
+			continue
+		}
+		id, err := strconv.ParseInt(m[1], 10, 64)
+		if err == nil && m[2] > stamps[id] {
+			stamps[id], newest[id] = m[2], filepath.Join(logsDir, e.Name())
+		}
+	}
+	return newest
 }
 
 // SubmittedToday counts today's submissions in the configured timezone.

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -34,6 +35,10 @@ func statusFixture(t *testing.T) *app.App {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config", "profile_rules.yaml"), rules, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	engine := "llm:\n  base_url: \"http://127.0.0.1:9\"\n  chat_model: \"chat-model\"\n  embedding_model: \"embedding-model\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "config", "engine.yaml"), []byte(engine), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
@@ -134,17 +139,17 @@ func statusFixture(t *testing.T) *app.App {
 	return a
 }
 
-// statusText runs the text status on a and returns what it printed.
-func statusText(t *testing.T, a *app.App, limit int, review bool) string {
+// runStatus prints the status of a with the options and returns the output.
+func runStatus(t *testing.T, a *app.App, o statusOptions) []byte {
 	t.Helper()
 	cmd := &cobra.Command{}
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetContext(t.Context())
-	if err := printStatus(cmd, a, limit, review, false); err != nil {
+	if err := printStatus(cmd, a, o); err != nil {
 		t.Fatal(err)
 	}
-	return out.String()
+	return out.Bytes()
 }
 
 // golden compares got with testdata/name, or rewrites the file with -update.
@@ -177,5 +182,39 @@ var goldenDir = func() string {
 
 func TestStatusText(t *testing.T) {
 	a := statusFixture(t)
-	golden(t, "status.golden.txt", []byte(statusText(t, a, 2, true)))
+	golden(t, "status.golden.txt", runStatus(t, a, statusOptions{limit: 2, review: true}))
+}
+
+// The macOS app decodes this file in its tests too (macos/Tests): both sides
+// read the same contract.
+func TestStatusJSON(t *testing.T) {
+	a := statusFixture(t)
+	golden(t, "status.golden.json", runStatus(t, a, statusOptions{limit: 10, json: true}))
+}
+
+// On an empty database every list is empty, never null, and stdout holds
+// nothing but the JSON (the macOS app decodes it).
+func TestStatusJSONOnEmptyDatabase(t *testing.T) {
+	dir := project(t)
+	out, err := run(t, dir, "status", "--json", "--reset-breakers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r map[string]any
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, out)
+	}
+	if r["schema"] != float64(1) {
+		t.Errorf("schema = %v, want 1", r["schema"])
+	}
+	for _, key := range []string{"queue", "review", "failed", "applications", "sources", "breakers"} {
+		if list, ok := r[key].([]any); !ok || len(list) != 0 {
+			t.Errorf("%s = %#v, want an empty list", key, r[key])
+		}
+	}
+	for _, key := range []string{"counts", "boards"} {
+		if m, ok := r[key].(map[string]any); !ok || len(m) != 0 {
+			t.Errorf("%s = %#v, want an empty object", key, r[key])
+		}
+	}
 }
